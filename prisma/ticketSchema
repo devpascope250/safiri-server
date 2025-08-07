@@ -1,0 +1,243 @@
+// ================== ENHANCED TICKET SYSTEM MODELS ==================
+
+enum TicketType {
+  BIKE
+  BUS
+  CURBSIDE
+}
+
+enum TicketStatus {
+  RESERVED  // Temporary hold before payment
+  ACTIVE
+  IN_USE    // For bike/curb tickets
+  USED      // For one-time bus tickets
+  EXPIRED
+  CANCELLED
+}
+
+enum RouteType {
+  URBAN
+  SUBURBAN
+  INTERCITY
+  EXPRESS
+  BIKE_LANE
+  CURBSIDE_ZONE
+}
+
+enum VehicleAvailability {
+  AVAILABLE
+  RESERVED    // Temporary hold
+  IN_USE
+  MAINTENANCE
+  OUT_OF_SERVICE
+}
+
+model Route {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  routeType   RouteType
+  origin      String
+  destination String
+  distance    Decimal?  @db.Decimal(10, 2) // in km
+  duration    Int?      // in minutes
+  isActive    Boolean   @default(true)
+  partner     Partner   @relation(fields: [partnerId], references: [id])
+  partnerId   String
+  geoPath     Json?     // GeoJSON line string for mapping
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  stops       RouteStop[]
+  schedules   Schedule[]
+  tickets     Ticket[]
+  vehicles    Vehicle[]  // Vehicles assigned to this route
+
+  @@index([partnerId])
+  @@index([routeType])
+}
+
+model RouteStop {
+  id          String   @id @default(uuid())
+  route       Route    @relation(fields: [routeId], references: [id])
+  routeId     String
+  name        String
+  sequence    Int
+  latitude    Float
+  longitude   Float
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  nextStopETA Int?     // Estimated minutes to next stop
+
+  @@unique([routeId, sequence])
+  @@index([routeId])
+  @@index([latitude, longitude])
+}
+
+model Schedule {
+  id          String   @id @default(uuid())
+  route       Route    @relation(fields: [routeId], references: [id])
+  routeId     String
+  departure   DateTime
+  arrival     DateTime
+  vehicle     Vehicle? @relation(fields: [vehicleId], references: [id])
+  vehicleId   String?
+  driver      Driver?  @relation(fields: [driverId], references: [id])
+  driverId    String?
+  isActive    Boolean  @default(true)
+  currentStatus String @default("SCHEDULED") // ON_TIME, DELAYED, CANCELLED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tickets     Ticket[]
+  positions   VehiclePosition[] // Live tracking history
+
+  @@index([routeId])
+  @@index([departure])
+  @@index([vehicleId])
+}
+
+model VehiclePosition {
+  id          String   @id @default(uuid())
+  schedule    Schedule @relation(fields: [scheduleId], references: [id])
+  scheduleId  String
+  latitude    Float
+  longitude   Float
+  speed       Float?   // km/h
+  heading     Int?     // 0-359 degrees
+  timestamp   DateTime @default(now())
+  isActive    Boolean  @default(true) // Latest position marker
+
+  @@index([scheduleId])
+  @@index([timestamp])
+  @@unique([scheduleId, isActive]) // Ensure only one active position
+}
+
+model TicketTypeConfig {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  ticketType  TicketType
+  route       Route?   @relation(fields: [routeId], references: [id])
+  routeId     String?
+  partner     Partner  @relation(fields: [partnerId], references: [id])
+  partnerId   String
+  price       Decimal  @db.Decimal(10, 2)
+  currency    String   @default("USD")
+  validity    Int      @default(24) // hours
+  isActive    Boolean  @default(true)
+  minReserveTime Int   @default(5) // minutes to hold before payment
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tickets     Ticket[]
+  vehicles    Vehicle[] // Applicable vehicles
+
+  @@index([partnerId])
+  @@index([routeId])
+  @@index([ticketType])
+}
+
+model Ticket {
+  id              String       @id @default(uuid())
+  ticketNumber    String       @unique
+  type            TicketType
+  ticketType      TicketTypeConfig @relation(fields: [ticketTypeId], references: [id])
+  ticketTypeId    String
+  client          User         @relation(fields: [clientId], references: [id])
+  clientId        String
+  route           Route?       @relation(fields: [routeId], references: [id])
+  routeId         String?
+  schedule        Schedule?    @relation(fields: [scheduleId], references: [id])
+  scheduleId      String?
+  departureStop   RouteStop?   @relation("DepartureStop", fields: [departureStopId], references: [id])
+  departureStopId String?
+  arrivalStop     RouteStop?   @relation("ArrivalStop", fields: [arrivalStopId], references: [id])
+  arrivalStopId   String?
+  status          TicketStatus @default(RESERVED)
+  price           Decimal      @db.Decimal(10, 2)
+  currency        String       @default("USD")
+  validFrom       DateTime?
+  validUntil      DateTime?
+  qrCode          String       @unique
+  reservationExpiresAt DateTime? // When hold expires
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  payments        TicketPayment[]
+  trackingEvents  TicketTrackingEvent[]
+
+  // Location data
+  pickupLocation  String?
+  pickupLatitude  Float?
+  pickupLongitude Float?
+  dropoffLocation String?
+  dropoffLatitude Float?
+  dropoffLongitude Float?
+  
+  // Vehicle assignment
+  vehicle     Vehicle? @relation(fields: [vehicleId], references: [id])
+  vehicleId   String?
+  distance    Decimal? @db.Decimal(10, 2) // in km
+
+  @@index([clientId])
+  @@index([ticketTypeId])
+  @@index([routeId])
+  @@index([scheduleId])
+  @@index([status])
+  @@index([reservationExpiresAt])
+  @@index([vehicleId])
+}
+
+model TicketTrackingEvent {
+  id          String       @id @default(uuid())
+  ticket      Ticket       @relation(fields: [ticketId], references: [id])
+  ticketId    String
+  eventType   String       // "RESERVED", "ACTIVATED", "VEHICLE_BOARDED", etc.
+  locationLat Float?
+  locationLng Float?
+  vehicleId   String?
+  notes       String?
+  createdAt   DateTime     @default(now())
+
+  @@index([ticketId])
+  @@index([createdAt])
+}
+
+model TicketPayment {
+  id          String       @id @default(uuid())
+  ticket      Ticket       @relation(fields: [ticketId], references: [id])
+  ticketId    String
+  amount      Decimal      @db.Decimal(10, 2)
+  payment     Payment      @relation(fields: [paymentId], references: [id])
+  paymentId   String
+  status      PaymentStatus @default(PENDING)
+  processedAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  @@index([ticketId])
+  @@index([paymentId])
+}
+
+// Enhanced Vehicle model
+model Vehicle {
+  // ... existing fields ...
+  currentLatitude  Float?
+  currentLongitude Float?
+  lastPingAt       DateTime?
+  availability     VehicleAvailability @default(AVAILABLE)
+  currentTicket    Ticket? @relation(fields: [currentTicketId], references: [id])
+  currentTicketId  String?
+  
+  // For route assignments
+  currentRoute    Route? @relation(fields: [currentRouteId], references: [id])
+  currentRouteId  String?
+  currentStop     RouteStop? @relation(fields: [currentStopId], references: [id])
+  currentStopId   String?
+  nextStopETA     Int? // minutes
+
+  @@index([currentLatitude, currentLongitude])
+  @@index([availability])
+  @@index([currentRouteId])
+  @@index([lastPingAt])
+}

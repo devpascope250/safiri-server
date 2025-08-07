@@ -1,0 +1,716 @@
+// Updated Prisma schema for a logistics system
+// Involving: Clients (Senders), Partners (Logistics Companies), Carriers (Drivers)
+
+// ================== GENERATOR AND DATASOURCE ==================
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = "mysql://root@localhost:3306/logistics"
+}
+
+// ================== ENUMS ==================
+enum UserType {
+  ADMIN
+  CLIENT
+  PARTNER_ADMIN
+  PARTNER_STAFF
+  CARRIER
+  DRIVER
+}
+
+enum Status {
+  ACTIVE
+  PENDING
+  SUSPENDED
+  ARCHIVED
+}
+
+enum DeliveryType {
+  WAREHOUSE_PICKUP
+  DOOR_TO_DOOR
+  CURBSIDE_PICKUP
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  IN_USE
+  MAINTENANCE
+  OUT_OF_SERVICE
+}
+
+enum DriverStatus {
+  AVAILABLE
+  ON_DELIVERY
+  ON_LEAVE
+  SUSPENDED
+}
+
+// driver status
+enum StaffWarehouseRole {
+  MANAGER
+  OPERATOR
+  INVENTORY_CLERK
+  DISPATCHER
+}
+
+enum OrderStatus {
+  DRAFT
+  PENDING
+  PROCESSING
+  READY_FOR_DISPATCH
+  DISPATCHED
+  IN_TRANSIT
+  AT_WAREHOUSE
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum DeliveryStatus {
+  PENDING
+  ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  AT_WAREHOUSE
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  RETURNED
+}
+
+enum VehicleType {
+  BIKE
+  MOTORBIKE
+  CAR
+  TRUCK
+  VAN
+  OTHER
+}
+
+enum DocumentType {
+  IMAGE
+  PDF
+  SIGNATURE
+  INVOICE
+  RECEIPT
+  OTHER
+}
+
+enum EntityType {
+  USER
+  PARTNER
+  WAREHOUSE
+  ORDER
+  DELIVERY
+  INVOICE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  ALERT
+  SUCCESS
+  ERROR
+}
+
+enum TrackingEventType {
+  SCANNED
+  PICKED_UP
+  DEPARTED
+  ARRIVED_AT_WAREHOUSE
+  LEFT_WAREHOUSE
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED_ATTEMPT
+  RETURNED
+  LOCATION_UPDATE
+  STATUS_CHANGE
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  MOBILE_MONEY
+  BANK_TRANSFER
+  STRIPE
+  PAYPAL
+}
+
+enum PricingMethod {
+  WEIGHT_BASED
+  ITEM_COUNT_BASED
+  VOLUME_BASED
+}
+
+// ================== MODELS ==================
+
+model User {
+  id             String    @id @default(uuid())
+  userType       UserType  @default(CLIENT)
+  email          String    @unique
+  password       String
+  firstName      String
+  lastName       String
+  phone          String
+  address        String?
+  city           String?
+  country        String?
+  profilePicture String?
+  isActive       Boolean   @default(false)
+  isVerified     Boolean   @default(false)
+  lastLogin      DateTime?
+  isOnline       Boolean   @default(false)
+  deviceId       String? // Represents the current device/session ID
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  partnerId      String?
+
+  // Warehouse assignment (single warehouse per user)
+  warehouseId           String?
+  warehouseRole         StaffWarehouseRole?
+  warehouseAssignedById String?
+  warehouseAssignedAt   DateTime?
+
+  // Relations
+  passwordResetTokens PasswordResetToken[]
+  verificationTokens  VerificationToken[]
+  otpVerificaion      OtpVerification[] 
+
+  clientOrders       Order[]        @relation("ClientOrders")
+  partner            Partner?       @relation(fields: [partnerId], references: [id])
+  assignedDeliveries Delivery[]     @relation("DeliveryCarrier")
+  uploadedDocuments  Document[]
+  scannedQRCodes     QrCodeScan[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  paymentsMade       Payment[]      @relation("PaymentPayer")
+  paymentsReceived   Payment[]      @relation("PaymentReceiver")
+
+  // Vehicle/Driver relations
+  createdDrivers             Driver[]        @relation("DriverCreator")
+  driverProfile              Driver?         @relation("DriverUser")
+  createdVehicles            Vehicle[]       @relation("VehicleCreator")
+  approvedVehicleAssignments VehicleDriver[] @relation("VehicleDriverApprover")
+
+  // Warehouse relations
+  warehouse              Warehouse? @relation("WarehouseStaff", fields: [warehouseId], references: [id])
+  warehouseAssignedBy    User?      @relation("UserAssignedBy", fields: [warehouseAssignedById], references: [id])
+  assignedWarehouseStaff User[]     @relation("UserAssignedBy") // This is the inverse relation
+
+  @@index([userType])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  token     String   @unique @db.VarChar(255)
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  expiresAt DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+model VerificationToken {
+  id        String   @id @default(uuid())
+  token     String   @unique @db.VarChar(255)
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  expiresAt DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+// otp verifications
+model OtpVerification {
+  id        String   @id @default(uuid())
+  otp       String   @unique
+  verificationToken  String @unique @db.VarChar(255)
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  expiresAt DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+model Partner {
+  id           String   @id @default(uuid())
+  name         String
+  contactEmail String?  @unique
+  contactPhone String
+  tinNumber    String?  @unique
+  logoUrl      String?
+  status       Status   @default(PENDING)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users        User[]
+  warehouses   Warehouse[]
+  orders       Order[]
+  invoices     Invoice[]
+  pricingZones PricingZone[]
+  vehicles     Vehicle[]
+  drivers      Driver[]
+  priceRules   PriceRule[]
+
+  @@index([status])
+}
+
+model Warehouse {
+  id           String   @id @default(uuid())
+  name         String
+  address      String
+  city         String
+  latitude     Float?
+  longitude    Float?
+  contactPhone String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  partner               Partner         @relation(fields: [partnerId], references: [id])
+  partnerId             String
+  originOrders          Order[]         @relation("OrderOrigin")
+  destinationOrders     Order[]         @relation("OrderDestination")
+  incomingDeliveries    Delivery[]      @relation("DeliveryDestination")
+  outgoingDeliveries    Delivery[]      @relation("DeliveryOrigin")
+  warehouseZones        WarehouseZone[]
+  geofence              Geofence?
+  staffMembers          User[]          @relation("WarehouseStaff")
+  originPriceRules      PriceRule[]     @relation("PriceRuleOriginWarehouse")
+  destinationPriceRules PriceRule[]     @relation("PriceRuleDestinationWarehouse")
+}
+
+model Geofence {
+  id          String    @id @default(uuid())
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  warehouseId String    @unique
+  radius      Decimal   @db.Decimal(10, 2)
+  latitude    Float
+  longitude   Float
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+}
+
+// New PackageType model (global definitions)
+model PackageType {
+  id          String   @id @default(uuid())
+  name        String // e.g., "Telephone", "Documents", "Furniture"
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  // Relations
+  priceRules PriceRule[] @relation("PackageTypePriceRules")
+  orderItems OrderItem[]
+}
+
+// -------------------pricing part-------------------
+
+model PricingZone {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  partner     Partner  @relation(fields: [partnerId], references: [id])
+  partnerId   String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  warehouses   WarehouseZone[]
+  pricingZones PricingZone[]   @relation("PricingZoneHierarchy")
+  parentZone   PricingZone?    @relation("PricingZoneHierarchy", fields: [parentZoneId], references: [id])
+  parentZoneId String?
+
+  // PriceRule relations
+  priceRules            PriceRule[] @relation("PriceRulePricingZone")
+  originPriceRules      PriceRule[] @relation("PriceRuleOriginZone")
+  destinationPriceRules PriceRule[] @relation("PriceRuleDestinationZone")
+
+  @@index([partnerId])
+}
+
+// warehouse zone
+model WarehouseZone {
+  id            String      @id @default(uuid())
+  warehouse     Warehouse   @relation(fields: [warehouseId], references: [id])
+  warehouseId   String
+  pricingZone   PricingZone @relation(fields: [pricingZoneId], references: [id])
+  pricingZoneId String
+  createdAt     DateTime    @default(now())
+
+  @@unique([warehouseId, pricingZoneId])
+}
+
+// price rule
+
+model PriceRule {
+  id                String       @id @default(uuid())
+  name              String
+  description       String?
+  partner           Partner      @relation(fields: [partnerId], references: [id])
+  partnerId         String
+  packageType       PackageType  @relation("PackageTypePriceRules", fields: [packageTypeId], references: [id])
+  packageTypeId     String
+  // Zone fields
+  pricingZone       PricingZone? @relation("PriceRulePricingZone", fields: [pricingZoneId], references: [id])
+  pricingZoneId     String?
+  originZone        PricingZone? @relation("PriceRuleOriginZone", fields: [originZoneId], references: [id])
+  originZoneId      String?
+  destinationZone   PricingZone? @relation("PriceRuleDestinationZone", fields: [destinationZoneId], references: [id])
+  destinationZoneId String?
+
+  // Warehouse fields
+  originWarehouse        Warehouse? @relation("PriceRuleOriginWarehouse", fields: [originWarehouseId], references: [id])
+  originWarehouseId      String?
+  destinationWarehouse   Warehouse? @relation("PriceRuleDestinationWarehouse", fields: [destinationWarehouseId], references: [id])
+  destinationWarehouseId String?
+
+  // Pricing details
+  pricingMethod  PricingMethod
+  basePrice      Decimal       @db.Decimal(10, 2)
+  pricePerKg     Decimal?      @db.Decimal(10, 2)
+  pricePerVolume Decimal?      @db.Decimal(10, 2)
+  pricePerItem   Decimal?      @db.Decimal(10, 2)
+  minPrice       Decimal       @db.Decimal(10, 2)
+  maxPrice       Decimal?      @db.Decimal(10, 2)
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  orderItems     OrderItem[]
+
+
+  // Unique constraints
+  // @@unique([originZoneId, destinationZoneId])
+  // @@unique([originWarehouseId, destinationWarehouseId])
+  @@index([partnerId])
+}
+
+// order part
+model Order {
+  id                     String         @id @default(uuid())
+  orderCode              String         @unique
+  qrCode                 String         @unique
+  deliveryType           DeliveryType   @default(WAREHOUSE_PICKUP)
+  client                 User?          @relation("ClientOrders", fields: [clientId], references: [id])
+  clientId               String?
+  partner                Partner        @relation(fields: [partnerId], references: [id])
+  partnerId              String
+  originWarehouse        Warehouse      @relation("OrderOrigin", fields: [originWarehouseId], references: [id])
+  originWarehouseId      String
+  destinationWarehouse   Warehouse?     @relation("OrderDestination", fields: [destinationWarehouseId], references: [id])
+  destinationWarehouseId String?
+  destinationAddress     String?
+  destinationLatitude    Float?
+  destinationLongitude   Float?
+  recipientName          String?
+  recipientPhone          String?
+  status                 OrderStatus    @default(PENDING)
+  paymentStatus          PaymentStatus  @default(UNPAID)
+  totalAmount            Decimal?       @db.Decimal(10, 2)
+  carrierFee             Decimal?       @db.Decimal(10, 2)
+  partnerFee             Decimal?       @db.Decimal(10, 2)
+  customerName           String
+  customerPhone          String
+  customerEmail          String?
+  scheduledTime          DateTime?
+  deliveredAt            DateTime?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+  payments               Payment[]
+  items                  OrderItem[]
+  deliveries             Delivery[]
+  documents              Document[]     @relation("OrderDocuments")
+  notifications          Notification[]
+  invoices               Invoice[]
+
+  @@index([orderCode])
+  @@index([qrCode])
+}
+
+model OrderItem {
+  id      String @id @default(uuid())
+  order   Order  @relation(fields: [orderId], references: [id])
+  orderId String
+
+  // Package Type Reference
+  packageType   PackageType @relation(fields: [packageTypeId], references: [id])
+  packageTypeId String
+
+  // Package Details
+  packageName    String // Can override type name if needed
+  packagePicture String?
+  batchNumber    String?
+  notes          String?
+
+  // Pricing Method (copied from PriceRule at creation)
+  pricingMethod PricingMethod
+
+  // Dimension Fields (conditionally required)
+  weight   Decimal? @db.Decimal(10, 2) // Required for WEIGHT_BASED
+  length   Decimal? @db.Decimal(10, 2) // Required for VOLUME_BASED
+  width    Decimal? @db.Decimal(10, 2) // Required for VOLUME_BASED
+  height   Decimal? @db.Decimal(10, 2) // Required for VOLUME_BASED
+  quantity Int? // Required for ITEM_COUNT_BASED
+
+  // Calculated Volume (auto-computed)
+  volume Decimal? @db.Decimal(10, 2) // length * width * height
+
+  // Pricing Reference
+  priceRule   PriceRule @relation(fields: [priceRuleId], references: [id])
+  priceRuleId String
+
+  // Final Amount
+  totalAmount  Decimal  @db.Decimal(10, 2)
+  calculatedAt DateTime @default(now())
+
+  // Validation Rules
+  //  @@assert(
+  //   pricingMethod == "WEIGHT_BASED" 
+  //    ? weight != null 
+  //      : pricingMethod == "VOLUME_BASED" 
+  //        ? length != null && width != null && height != null
+  //       : quantity != null,
+  //    "Required fields must match pricing method"
+  //  )
+
+  @@index([orderId])
+}
+
+// Vehicle model - can have many drivers
+
+model Vehicle {
+  id           String          @id @default(uuid())
+  partnerId    String
+  name         String
+  licensePlate String          @unique
+  vehicleType  VehicleType
+  make         String?
+  model        String?
+  year         Int?
+  color        String?
+  capacity     Decimal?        @db.Decimal(10, 2)
+  status       VehicleStatus   @default(AVAILABLE)
+  isActive     Boolean         @default(true)
+  addedById    String
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  drivers      VehicleDriver[] // Many-to-many with drivers
+  // Relations
+  partner      Partner         @relation(fields: [partnerId], references: [id])
+  addedBy      User            @relation("VehicleCreator", fields: [addedById], references: [id])
+
+  @@index([partnerId])
+  @@index([licensePlate])
+}
+
+model Driver {
+  id                 String          @id @default(uuid())
+  partner            Partner         @relation(fields: [partnerId], references: [id])
+  partnerId          String
+  user               User            @relation("DriverUser", fields: [userId], references: [id])
+  userId             String          @unique
+  licenseNumber      String?
+  licenseExpiry      DateTime?
+  status             DriverStatus    @default(AVAILABLE)
+  isActive           Boolean         @default(true)
+  addedBy            User            @relation("DriverCreator", fields: [addedById], references: [id])
+  addedById          String
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  vehicleAssignments VehicleDriver[]
+
+  @@index([partnerId])
+  @@index([userId])
+}
+
+// Junction table for Vehicle-Driver many-to-many
+model VehicleDriver {
+  id           String     @id @default(uuid())
+  vehicle      Vehicle    @relation(fields: [vehicleId], references: [id])
+  vehicleId    String
+  driver       Driver     @relation(fields: [driverId], references: [id])
+  driverId     String
+  approvedBy   User       @relation("VehicleDriverApprover", fields: [approvedById], references: [id])
+  approvedById String
+  isActive     Boolean    @default(true)
+  deliveries   Delivery[]
+
+  @@unique([vehicleId, driverId])
+}
+
+model Delivery {
+  id                     String          @id @default(uuid())
+  deliveryNumber         String          @unique
+  qrCode                 String          @unique
+  order                  Order           @relation(fields: [orderId], references: [id])
+  orderId                String
+  carrier                User?           @relation("DeliveryCarrier", fields: [carrierId], references: [id])
+  carrierId              String?
+  originWarehouse        Warehouse       @relation("DeliveryOrigin", fields: [originWarehouseId], references: [id])
+  originWarehouseId      String
+  destinationWarehouse   Warehouse?      @relation("DeliveryDestination", fields: [destinationWarehouseId], references: [id])
+  destinationWarehouseId String?
+  status                 DeliveryStatus  @default(PENDING)
+  vehicleDriver          VehicleDriver   @relation(fields: [vehicleDriverId], references: [id])
+  vehicleDriverId        String
+  proofOfDelivery        String?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  trackingEvents         TrackingEvent[]
+  documents              Document[]      @relation("DeliveryDocuments")
+}
+
+model TrackingEvent {
+  id          String            @id @default(uuid())
+  delivery    Delivery          @relation(fields: [deliveryId], references: [id])
+  deliveryId  String
+  eventType   TrackingEventType
+  locationLat Float?
+  locationLng Float?
+  notes       String?
+  createdAt   DateTime          @default(now())
+}
+
+model Invoice {
+  id         String        @id @default(uuid())
+  order      Order         @relation(fields: [orderId], references: [id])
+  orderId    String        @unique
+  partner    Partner       @relation(fields: [partnerId], references: [id])
+  partnerId  String
+  amount     Decimal       @db.Decimal(10, 2)
+  paidAmount Decimal       @default(0) @db.Decimal(10, 2)
+  status     InvoiceStatus @default(PENDING)
+  dueDate    DateTime
+  paidAt     DateTime?
+  payments   Payment[]
+  documents  Document[]    @relation("InvoiceDocuments")
+  createdAt  DateTime      @default(now())
+}
+
+model Payment {
+  id      String @id @default(uuid())
+  order   Order  @relation(fields: [orderId], references: [id])
+  orderId String
+
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id])
+  invoiceId String?
+
+  payer   User?   @relation("PaymentPayer", fields: [payerId], references: [id])
+  payerId String?
+
+  receiver   User?   @relation("PaymentReceiver", fields: [receiverId], references: [id])
+  receiverId String?
+
+  amount        Decimal       @db.Decimal(10, 2)
+  method        PaymentMethod
+  status        PaymentStatus @default(PENDING)
+  transactionId String? // From payment gateway
+  notes         String?
+  isPayout      Boolean       @default(false) // true if system pays partner/carrier
+
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+}
+
+model Document {
+  id         String       @id @default(uuid())
+  name       String
+  type       DocumentType
+  url        String
+  size       Int
+  uploadedBy User         @relation(fields: [userId], references: [id])
+  userId     String
+  entityType EntityType
+  entityId   String
+
+  // Relations
+  order   Order?  @relation("OrderDocuments", fields: [orderId], references: [id], map: "DocumentOrder__fkey")
+  orderId String?
+
+  delivery   Delivery? @relation("DeliveryDocuments", fields: [deliveryId], references: [id], map: "DocumentDelivery__fkey")
+  deliveryId String?
+
+  invoice   Invoice? @relation("InvoiceDocuments", fields: [invoiceId], references: [id], map: "DocumentInvoice__fkey")
+  invoiceId String?
+
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id                String           @id @default(uuid())
+  user              User             @relation(fields: [userId], references: [id])
+  userId            String
+  title             String
+  message           String
+  type              NotificationType
+  relatedEntityType EntityType
+  relatedEntityId   String
+  isRead            Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  Order             Order?           @relation(fields: [orderId], references: [id])
+  orderId           String?
+}
+
+model QrCode {
+  id         String       @id @default(uuid())
+  code       String       @unique
+  hash       String       @unique
+  entityType EntityType
+  entityId   String
+  scans      QrCodeScan[]
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime? @default(now())
+}
+
+model QrCodeScan {
+  id          String   @id @default(uuid())
+  qrCode      QrCode   @relation(fields: [qrCodeId], references: [id])
+  qrCodeId    String
+  scannedBy   User     @relation(fields: [userId], references: [id])
+  userId      String
+  locationLat Float?
+  locationLng Float?
+  deviceInfo  String?
+  createdAt   DateTime @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  action     String
+  entityType String
+  entityId   String
+  user       User?    @relation(fields: [userId], references: [id])
+  userId     String?
+  userIp     String
+  browser    String
+  oldData    Json?
+  newData    Json?
+  createdAt  DateTime @default(now())
+}
+
+model SystemSetting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  isPublic  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
