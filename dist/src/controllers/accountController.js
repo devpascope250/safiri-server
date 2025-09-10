@@ -235,6 +235,8 @@ async function verifyOtp(req, res) {
         if (!(0, auth_1.verifyOtpToken)(verification.verificationToken)) {
             return res.status(400).json({ message: 'The session has expired, send a new OTP' });
         }
+        console.log(verification.verificationToken);
+        console.log((0, auth_1.verifyAccessToken)(verification.verificationToken.toString()));
         if (otpType !== "RESET") {
             await prisma_1.default.$transaction(async (tx) => {
                 // update user to isVerified true

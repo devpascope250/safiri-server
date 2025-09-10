@@ -19,6 +19,8 @@ declare global {
                     id: string;
                 },
                 warehouseId?: string;
+                platform: string;
+                authToken: string;
                 // assignedWarehouseStaff?: {
                 //     warehouse: {
                 //         id: string;
@@ -46,12 +48,10 @@ export function authMiddleware(allowedRoles: AuthType[]) {
         if (!req.headers['x-platform']) {
             return res.status(401).json({ message: 'Unauthorized' });
         }
-
         const decode = req.headers['x-platform'] === "WEB" ? await verifyEncryptedToken(token) : req.headers['x-platform'] === "MOBILE-APP" ? verifyAccessToken(token) : verifyAccessToken(token);
         if (!decode) {
             return res.status(401).json({ message: 'Unauthorized' });
         }
-
         try {
             const user = await prisma.user.findUnique({
                 where: {
@@ -102,7 +102,9 @@ export function authMiddleware(allowedRoles: AuthType[]) {
                 email: user.email,
                 userType: user.userType,
                 ...(user.warehouseId ? { warehouseId: user.warehouseId } : {}),
-                ...(user.partner ? { partner: user.partner } : {})
+                ...(user.partner ? { partner: user.partner } : {}),
+                platform: req.headers['x-platform'] as string,
+                authToken: token,
             };
             next();
         } catch (error) {
@@ -118,9 +120,6 @@ export function authMiddleware(allowedRoles: AuthType[]) {
 // authUtils.ts
 export async function verifyIoUserToken(token: string, platform: string) {
   const decode = platform === 'WEB' ? await verifyEncryptedToken(token) : platform === "MOBILE-APP" ? verifyAccessToken(token) : null; // No await here if it's not async
-
-console.log('the result of jwt: ',decode);
-
   if (!decode) return null;
 
   return await prisma.user.findUnique({

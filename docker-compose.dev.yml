@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - DATABASE_URL=mysql://root:password@db:3306/logistic
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - .:/app
+      - /app/node_modules
+    depends_on:
+      - db
+      - redis
+    command: npm run dev
+
+  db:
+    # same as production
+    image: mariadb:10.8
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: logistic
+      MYSQL_USER:
+      MYSQL_PASSWORD:
+    ports:
+      - "3307:3306" # Different port to avoid conflict with local MySQL
+    volumes:
+      - db_data_dev:/var/lib/mysql
+
+  redis:
+    # same as production
+    image: redis:7-alpine
+    ports:
+      - "6380:6379" # Different port
+
+volumes:
+  db_data_dev:

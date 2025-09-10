@@ -3,23 +3,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.addVehicleToDriver = exports.StatusVehicleAssigned = exports.deleteDriver = exports.updateDriver = exports.createDriver = exports.getDrivers = void 0;
+exports.recordTrackingEvents = exports.getVehicleAssignedToDriver = exports.addVehicleToDriver = exports.StatusVehicleAssigned = exports.deleteDriver = exports.updateDriver = exports.createDriver = exports.getDrivers = void 0;
 const prisma_1 = __importDefault(require("../lib/prisma"));
 const zod_1 = require("zod");
 const auth_1 = require("../utils/auth");
 const paths_1 = require("../utils/paths");
-// firstName,
-// lastName,
-// email,
-// phone,
-// profilePicture
-// partnerId
-// userId
-// licenseNumber
-// licenseExpiry
-// status
-// isActive
-// addedById
+const socketService_1 = require("../sockets/socketService");
 const DriverSchema = zod_1.z.object({
     firstName: zod_1.z.string(),
     lastName: zod_1.z.string(),
@@ -368,3 +357,63 @@ const addVehicleToDriver = async (req, res) => {
     }
 };
 exports.addVehicleToDriver = addVehicleToDriver;
+// get all assigned vehicles to driver
+const getVehicleAssignedToDriver = async (req, res) => {
+    var _a, _b;
+    try {
+        if (!(req === null || req === void 0 ? void 0 : req.user) && ((_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.userType) === "DRIVER") {
+            return res.status(401).json({ message: 'You`re not Authorized' });
+        }
+        const getAllVehicles = await prisma_1.default.vehicle.findMany({
+            where: {
+                drivers: {
+                    some: {
+                        driver: {
+                            userId: (_b = req === null || req === void 0 ? void 0 : req.user) === null || _b === void 0 ? void 0 : _b.id,
+                        }
+                    }
+                }
+            },
+            select: {
+                id: true,
+                licensePlate: true,
+                name: true,
+                make: true,
+                model: true,
+                year: true,
+            }
+        });
+        res.status(200).json(getAllVehicles);
+    }
+    catch (err) {
+        console.log(err);
+    }
+};
+exports.getVehicleAssignedToDriver = getVehicleAssignedToDriver;
+const recordTrackingEvents = async (req, res) => {
+    var _a;
+    const { lat, lng } = req.body;
+    const { deliveryId } = req.params;
+    try {
+        const userId = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.id;
+        if (!userId) {
+            return res.status(401).json({ message: 'Unauthorized' });
+        }
+        await prisma_1.default.trackingEvent.create({
+            data: {
+                eventType: "LOCATION_UPDATE",
+                deliveryId: deliveryId,
+                locationLat: lat,
+                locationLng: lng,
+            }
+        });
+        (0, socketService_1.getIO)().of('/mobile')
+            .to(`delivery_${deliveryId}`)
+            .emit('web:trackDelivery', { deliveryId, lat, lng });
+        res.status(200).json({ message: 'Tracking event recorded successfully' });
+    }
+    catch (err) {
+        res.status(500).json({ message: 'Error recording tracking event' });
+    }
+};
+exports.recordTrackingEvents = recordTrackingEvents;

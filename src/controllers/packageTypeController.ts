@@ -49,7 +49,16 @@ export const getAllPackageType = async (req: Request, res: Response) => {
         isActive: true,
       },
     });
-    res.status(200).json(packageType);
+    const newPackage = packageType.map((packag) => {
+      return {
+        id: packag.id,
+        name: packag.name,
+        description: packag.description ?? '',
+        isActive: packag.isActive,
+        createdAt: packag.createdAt,
+      }
+    })
+    res.status(200).json(newPackage);
   } catch (err) {
     console.log(err);
     res.status(500).json({ message: "there is Server error" });
@@ -107,7 +116,16 @@ export const getAllPackageTypeByOrder = async (req: Request, res: Response) => {
 export const getAllPackageTypeAdmin = async (req: Request, res: Response) => {
   try {
     const packageType = await prisma.packageType.findMany();
-    res.status(200).json(packageType);
+    const newPackage = packageType.map((packag) => {
+      return {
+        id: packag.id,
+        name: packag.name,
+        description: packag.description ?? '',
+        isActive: packag.isActive,
+        createdAt: packag.createdAt,
+      }
+    })
+    res.status(200).json(newPackage);
   } catch (err) {
     console.log(err);
     res.status(500).json({ message: "there is Server error" });

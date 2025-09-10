@@ -17,6 +17,9 @@ import smsRoutes from './src/routes/smsRoutes';
 import packageTypeRoute from './src/routes/packageTypeRoute';
 // pricingPackage
 import pricingRoutes from './src/routes/pricingRoutes';
+import courierRouter from './src/routes/courierRoute';
+// payments settings
+import paymentSettings from './src/routes/paymentSettingsRoute';
 import cors from 'cors';
 import bodyParser from 'body-parser';
 // cookie parse
@@ -26,7 +29,6 @@ import path from 'path';
 import { initializeSocket } from './src/sockets/socketService';
 const app = express();
 // const httpServer = createServer(app);
-
 const { httpServer } = initializeSocket(app);
 
 // Middleware all many cors in array
@@ -88,6 +90,10 @@ app.use('/api/', smsRoutes);
 app.use('/api/', packageTypeRoute);
 // pricing route
 app.use('/api/', pricingRoutes);
+// courier route
+app.use('/api/', courierRouter);
+// for payment settings
+app.use('/api/', paymentSettings);
 
 
 // Socket.IO

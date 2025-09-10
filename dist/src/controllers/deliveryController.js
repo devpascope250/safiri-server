@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getDeliveryByMobile = exports.getOrderDeliveryCoordinates = exports.getAllDeliveries = exports.getAssignedDeliveries = exports.deleteDelivery = void 0;
+exports.deliveriesAssignedToDriver = exports.getDeliveryByMobile = exports.getOrderDeliveryCoordinates = exports.getAllDeliveries = exports.getAssignedDeliveries = exports.deleteDelivery = void 0;
 exports.createDelivery = createDelivery;
 exports.updateDelivery = updateDelivery;
 exports.getDelivery = getDelivery;
@@ -304,7 +304,7 @@ const getOrderDeliveryCoordinates = async (req, res) => {
                 },
                 trackingEvents: {
                     orderBy: {
-                        createdAt: "asc",
+                        createdAt: "desc",
                     },
                     select: {
                         locationLat: true,
@@ -341,7 +341,7 @@ const getOrderDeliveryCoordinates = async (req, res) => {
                     },
                     trackingEvents: {
                         orderBy: {
-                            createdAt: "asc",
+                            createdAt: "desc",
                         },
                         select: {
                             locationLat: true,
@@ -412,12 +412,13 @@ const getDeliveryByMobile = async (req, res) => {
                 qrCode: true,
                 trackingEvents: {
                     orderBy: {
-                        createdAt: "asc",
+                        createdAt: "desc",
                     },
                     select: {
                         locationLat: true,
                         locationLng: true,
                         eventType: true,
+                        deliveryId: true,
                         createdAt: true,
                     }
                 },
@@ -460,3 +461,105 @@ const getDeliveryByMobile = async (req, res) => {
     }
 };
 exports.getDeliveryByMobile = getDeliveryByMobile;
+// get delivery assigned to driver
+const deliveriesAssignedToDriver = async (req, res) => {
+    var _a, _b;
+    try {
+        if (!(req === null || req === void 0 ? void 0 : req.user) && ((_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.userType) === "DRIVER") {
+            return res.status(401).json({ message: 'You`re not Authorized' });
+        }
+        const getAllDeiveries = await prisma_1.default.delivery.findMany(
+        // with status of PICKED_UP or IN_TRANSIT
+        {
+            where: {
+                status: {
+                    in: ["PICKED_UP", "IN_TRANSIT"],
+                },
+                vehicleDriver: {
+                    driver: {
+                        userId: (_b = req === null || req === void 0 ? void 0 : req.user) === null || _b === void 0 ? void 0 : _b.id
+                    }
+                }
+            },
+            select: {
+                deliveryNumber: true,
+                id: true,
+                destinationWarehouse: {
+                    select: {
+                        name: true,
+                        address: true,
+                        city: true,
+                        contactPhone: true,
+                        latitude: true,
+                        longitude: true,
+                    }
+                },
+                originWarehouse: {
+                    select: {
+                        name: true,
+                        address: true,
+                        city: true,
+                        contactPhone: true,
+                        latitude: true,
+                        longitude: true,
+                    }
+                },
+                order: {
+                    select: {
+                        items: {
+                            select: {
+                                packageName: true,
+                                packagePicture: true,
+                                pricingMethod: true,
+                                weight: true,
+                                quantity: true,
+                                volume: true,
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        const deliveryResult = getAllDeiveries.map((delivery) => {
+            var _a, _b, _c, _d, _e, _f;
+            return {
+                id: delivery.id,
+                deliveryNumber: delivery.deliveryNumber,
+                origin: {
+                    name: delivery.originWarehouse.name,
+                    address: delivery.originWarehouse.address,
+                    city: delivery.originWarehouse.city,
+                    contactPhone: delivery.originWarehouse.contactPhone,
+                    longitude: delivery.originWarehouse.longitude,
+                    latitude: delivery.originWarehouse.latitude,
+                },
+                destination: {
+                    name: (_a = delivery === null || delivery === void 0 ? void 0 : delivery.destinationWarehouse) === null || _a === void 0 ? void 0 : _a.name,
+                    address: (_b = delivery === null || delivery === void 0 ? void 0 : delivery.destinationWarehouse) === null || _b === void 0 ? void 0 : _b.address,
+                    city: (_c = delivery === null || delivery === void 0 ? void 0 : delivery.destinationWarehouse) === null || _c === void 0 ? void 0 : _c.city,
+                    contactPhone: (_d = delivery === null || delivery === void 0 ? void 0 : delivery.destinationWarehouse) === null || _d === void 0 ? void 0 : _d.contactPhone,
+                    longitude: (_e = delivery === null || delivery === void 0 ? void 0 : delivery.destinationWarehouse) === null || _e === void 0 ? void 0 : _e.longitude,
+                    latitude: (_f = delivery === null || delivery === void 0 ? void 0 : delivery.destinationWarehouse) === null || _f === void 0 ? void 0 : _f.latitude,
+                },
+                // change quantity to string
+                items: delivery.order.items.map((item) => {
+                    var _a;
+                    return {
+                        packageName: item.packageName,
+                        packagePicture: item.packagePicture ? process.env.IMAGE_URL + '/' + item.packagePicture : null,
+                        pricingMethod: item.pricingMethod,
+                        weight: item.weight,
+                        quantity: (_a = item === null || item === void 0 ? void 0 : item.quantity) === null || _a === void 0 ? void 0 : _a.toString(),
+                        volume: item.volume,
+                    };
+                })
+            };
+        });
+        res.status(200).json(deliveryResult);
+    }
+    catch (err) {
+        console.log(err);
+    }
+};
+exports.deliveriesAssignedToDriver = deliveriesAssignedToDriver;
+// get all vehiclie assigned to driver

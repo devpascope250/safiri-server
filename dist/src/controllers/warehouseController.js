@@ -109,7 +109,6 @@ const getAllWarehousesLocationsMobile = async (req, res) => {
 };
 exports.getAllWarehousesLocationsMobile = getAllWarehousesLocationsMobile;
 const createWarehouse = async (req, res) => {
-    console.log(req.user);
     try {
         if (!req.user || !req.user.partner) {
             return res.status(401).json({ error: 'Unauthorized' });
@@ -166,18 +165,32 @@ exports.getWarehouseById = getWarehouseById;
 const getMyWarehouses = async (req, res) => {
     try {
         const user = req.user;
-        if (!user || !user.partner) {
-            return res.status(401).json({ error: 'Unauthorized' });
-        }
-        const { id } = user.partner;
-        const warehouses = await prisma_1.default.warehouse.findMany({
-            where: { partnerId: id },
-            include: {
-                partner: false,
-                geofence: true
+        if ((user === null || user === void 0 ? void 0 : user.userType) === "ADMIN") {
+            if (!user) {
+                return res.status(401).json({ error: 'Unauthorized' });
             }
-        });
-        res.json(warehouses);
+            const warehouses = await prisma_1.default.warehouse.findMany({
+                include: {
+                    partner: false,
+                    geofence: true
+                }
+            });
+            res.json(warehouses);
+        }
+        else {
+            if (!user || !user.partner) {
+                return res.status(401).json({ error: 'Unauthorized' });
+            }
+            const { id } = user.partner;
+            const warehouses = await prisma_1.default.warehouse.findMany({
+                where: { partnerId: id },
+                include: {
+                    partner: false,
+                    geofence: true
+                }
+            });
+            res.json(warehouses);
+        }
     }
     catch (error) {
         res.status(500).json({ error: 'Failed to fetch warehouses' });

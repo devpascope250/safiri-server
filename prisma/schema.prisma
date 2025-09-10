@@ -8,7 +8,8 @@ generator client {
 
 datasource db {
   provider = "mysql"
-  url      = "mysql://root@localhost:3306/logistics"
+//  url      = "mysql://root@localhost:3306/logistics"
+url      = env("DATABASE_URL")
 }
 
 // ================== ENUMS ==================
@@ -92,6 +93,7 @@ enum DeliveryStatus {
 
 enum VehicleType {
   BIKE
+  TAXI
   MOTORBIKE
   CAR
   TRUCK
@@ -162,6 +164,22 @@ enum PricingMethod {
   VOLUME_BASED
 }
 
+// courier service Type
+
+
+enum ServiceType {
+  DELIVERY
+  PASSENGER
+  BOTH
+}
+
+// courier OrderType
+
+enum OrderType {
+  DELIVERY
+  PASSENGER
+}
+
 // ================== MODELS ==================
 
 model User {
@@ -205,10 +223,11 @@ model User {
   auditLogs          AuditLog[]
   paymentsMade       Payment[]      @relation("PaymentPayer")
   paymentsReceived   Payment[]      @relation("PaymentReceiver")
-
+  courierPricing CourierPricingTable?
   // Vehicle/Driver relations
   createdDrivers             Driver[]        @relation("DriverCreator")
   driverProfile              Driver?         @relation("DriverUser")
+  courierVehicle             Vehicle?         @relation("VehicleCourier")
   createdVehicles            Vehicle[]       @relation("VehicleCreator")
   approvedVehicleAssignments VehicleDriver[] @relation("VehicleDriverApprover")
 
@@ -216,8 +235,10 @@ model User {
   warehouse              Warehouse? @relation("WarehouseStaff", fields: [warehouseId], references: [id])
   warehouseAssignedBy    User?      @relation("UserAssignedBy", fields: [warehouseAssignedById], references: [id])
   assignedWarehouseStaff User[]     @relation("UserAssignedBy") // This is the inverse relation
-
+  // customer courier orders
+  customerCourierOrders CourierOrders[]
   @@index([userType])
+
 }
 
 model PasswordResetToken {
@@ -494,11 +515,91 @@ model OrderItem {
   @@index([orderId])
 }
 
+// --------------------for Courier -------------
+
+model CourierPricingTable {
+  id              String     @id @default(uuid())
+  courierId       String     @unique // This enforces one-to-one
+  serviceType     ServiceType     @default(BOTH)
+  baseFare        Decimal    @db.Decimal(10, 2)
+  perKmRate       Decimal    @db.Decimal(10, 2)
+  perMinuteRate   Decimal    @db.Decimal(10, 2)
+  minimumFare     Decimal?   @db.Decimal(10, 2)
+  minimumKg       Decimal?   @db.Decimal(10, 2)
+  maximumKg       Decimal?   @db.Decimal(10, 2)
+  perPassengerRate Decimal?  @db.Decimal(10, 2)
+  maximumPassengers Int?
+  createdAt       DateTime   @default(now()) 
+  updatedAt       DateTime   @updatedAt
+  
+  // Relations
+  courier      User     @relation(fields: [courierId], references: [id])
+  courierOrders CourierOrders[]
+
+  @@index([serviceType])
+  @@index([courierId])
+
+}
+
+// for courier orders
+model CourierOrders {
+  id              String        @id @default(uuid())
+  orderCode       String     @unique
+  courierPricingId String
+  courierOrderAddressId String  @unique
+  orderType       OrderType     @default(PASSENGER)
+  totalAmount     Decimal       @db.Decimal(10, 2)
+  totalKm          Decimal      @db.Decimal(10, 2)
+  totalMinutes    Int
+  customerId      String
+  // package details
+  packageWeight    Decimal?     @db.Decimal(10, 2)
+  // passanger details
+  passengerCount  Int?
+  // status
+  paymentStatus   PaymentStatus  @default(PENDING)
+  status          OrderStatus    @default(PENDING)
+  // timestamp
+  pickupTime      DateTime?
+  deliveredTime   DateTime?
+  createdAt       DateTime       @default(now())
+
+  // Relations
+  courierPricing  CourierPricingTable @relation(fields: [courierPricingId], references: [id])
+  customer        User     @relation(fields: [customerId], references: [id])
+  courierOrderAddress CourierOrderAddress @relation(fields: [courierOrderAddressId], references: [id])
+
+  // add index
+  @@index([courierPricingId])
+  @@index([customerId])
+  @@index([orderCode])
+
+}
+
+// for courier Order address
+model CourierOrderAddress {
+  id            String    @id @default(uuid())
+  receiverName  String
+  receiverPhone String
+  originName    String
+  originLat     Float
+  originLng     Float
+  destinationName String
+  destinationLat Float
+  destinationLng Float
+  courierOrderId String
+  createdAt      DateTime @default(now())
+
+  // Relations
+  courierOrder CourierOrders?
+}
+
 // Vehicle model - can have many drivers
 
 model Vehicle {
   id           String          @id @default(uuid())
-  partnerId    String
+  partnerId    String?
+  courierId    String?         @unique
   name         String
   licensePlate String          @unique
   vehicleType  VehicleType
@@ -514,8 +615,9 @@ model Vehicle {
   updatedAt    DateTime        @updatedAt
   drivers      VehicleDriver[] // Many-to-many with drivers
   // Relations
-  partner      Partner         @relation(fields: [partnerId], references: [id])
+  partner      Partner?         @relation(fields: [partnerId], references: [id])
   addedBy      User            @relation("VehicleCreator", fields: [addedById], references: [id])
+  courier      User?           @relation("VehicleCourier", fields: [courierId], references: [id])
 
   @@index([partnerId])
   @@index([licensePlate])

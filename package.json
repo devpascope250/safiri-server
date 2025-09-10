@@ -1,6 +1,8 @@
 {
   "dependencies": {
+    "@googlemaps/google-maps-services-js": "^3.4.2",
     "@prisma/client": "^6.9.0",
+    "@turf/turf": "^7.2.0",
     "axios": "^1.10.0",
     "bcryptjs": "^3.0.2",
     "body-parser": "^2.2.0",
@@ -8,6 +10,7 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.0.1",
     "express": "^5.1.0",
+    "express-validator": "^7.2.1",
     "helmet": "^8.1.0",
     "jose": "^6.0.12",
     "jsonwebtoken": "^9.0.2",
@@ -17,8 +20,7 @@
     "nanoid": "^5.1.5",
     "nodemailer": "^7.0.3",
     "nodemon": "^3.1.10",
-    "react": "^19.1.0",
-    "react-query": "^3.39.3",
+    "redis": "^5.8.0",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
     "spdy": "^4.0.2",
@@ -36,6 +38,7 @@
     "@types/multiparty": "^4.2.1",
     "@types/node": "^20.0.0",
     "@types/nodemailer": "^6.4.17",
+    "@types/redis": "^4.0.10",
     "@types/spdy": "^3.4.9",
     "prisma": "^6.9.0",
     "ts-node": "^10.9.2",
@@ -45,10 +48,15 @@
   "version": "1.0.0",
   "main": "dist/app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "nodemon app.ts",
+    "dev": "nodemon",
     "build": "tsc",
-    "dev": "nodemon"
+    "start": "node dist/app.js",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:studio": "prisma studio",
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up",
+    "docker:down": "docker-compose down"
   },
   "keywords": [],
   "author": "",

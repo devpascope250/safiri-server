@@ -126,7 +126,6 @@ export const createWarehouse = async (req: Request, res: Response) => {
             radius: 1000,
           },
         }
-
       }
     });
     res.status(201).json({ message: 'Warehouse created successfully' });
@@ -159,7 +158,19 @@ export const getWarehouseById = async (req: Request, res: Response) => {
 export const getMyWarehouses = async (req: Request, res: Response) => {
   try {
     const user = req.user;
-    if (!user || !user.partner) {
+    if(user?.userType === "ADMIN"){
+      if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const warehouses = await prisma.warehouse.findMany({
+      include: {
+        partner: false,
+        geofence: true
+      }
+    });
+    res.json(warehouses);
+    }else{
+      if (!user || !user.partner) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
     const { id } = user.partner;
@@ -171,6 +182,8 @@ export const getMyWarehouses = async (req: Request, res: Response) => {
       }
     });
     res.json(warehouses);
+    }
+    
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch warehouses' });
   }

@@ -20,4 +20,6 @@ router.get("/delivery/tracking/mobile/:orderId", deliveryController.getDeliveryB
 // driver
 // get delivery assigned to driver
 router.get("/delivery/assigned/to/driver/", authMiddleware(['DRIVER']), deliveryController.deliveriesAssignedToDriver);
+
+
 export default router;

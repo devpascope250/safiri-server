@@ -54,4 +54,7 @@ router.get("/deliveries/all", (0, authMiddleware_1.authMiddleware)(['ADMIN', 'PA
 router.get("/delivery/order/co-ordinates/:id", deliveryController.getOrderDeliveryCoordinates);
 // mobile get delivery by mobile App
 router.get("/delivery/tracking/mobile/:orderId", deliveryController.getDeliveryByMobile);
+// driver
+// get delivery assigned to driver
+router.get("/delivery/assigned/to/driver/", (0, authMiddleware_1.authMiddleware)(['DRIVER']), deliveryController.deliveriesAssignedToDriver);
 exports.default = router;

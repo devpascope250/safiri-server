@@ -2,7 +2,7 @@ import prisma from '../lib/prisma';
 import { Request, Response } from 'express';
 import { EntityType } from '@prisma/client';
 import crypto from 'crypto';
-import { z } from 'zod';
+import  z  from 'zod';
 
 const qrCodeSchema = z.object({
   entityType: z.enum(['ORDER', 'DELIVERY', 'INVOICE']),

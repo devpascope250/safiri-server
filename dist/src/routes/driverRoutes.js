@@ -50,4 +50,8 @@ router.delete('/drivers/delete/:id', (0, authMiddleware_1.authMiddleware)(['PART
 router.post('/drivers/vehicle/status', (0, authMiddleware_1.authMiddleware)(['PARTNER_ADMIN']), driverController.StatusVehicleAssigned);
 // asign vehicle to driver
 router.post('/drivers/vehicle/add', (0, authMiddleware_1.authMiddleware)(['PARTNER_ADMIN']), driverController.addVehicleToDriver);
+// get assigned vehicles
+router.get('/driver/assigned/vehicles', (0, authMiddleware_1.authMiddleware)(['DRIVER']), driverController.getVehicleAssignedToDriver);
+// record tracking events
+router.post('/driver/trackings/:deliveryId/events', (0, authMiddleware_1.authMiddleware)(['DRIVER']), driverController.recordTrackingEvents);
 exports.default = router;

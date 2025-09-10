@@ -4,6 +4,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = __importDefault(require("express"));
+// import { createServer } from 'http';
+// import { Server } from 'socket.io';
 const dotenv_1 = __importDefault(require("dotenv"));
 const compression_1 = __importDefault(require("compression"));
 const helmet_1 = __importDefault(require("helmet"));
@@ -20,6 +22,9 @@ const smsRoutes_1 = __importDefault(require("./src/routes/smsRoutes"));
 const packageTypeRoute_1 = __importDefault(require("./src/routes/packageTypeRoute"));
 // pricingPackage
 const pricingRoutes_1 = __importDefault(require("./src/routes/pricingRoutes"));
+const courierRoute_1 = __importDefault(require("./src/routes/courierRoute"));
+// payments settings
+const paymentSettingsRoute_1 = __importDefault(require("./src/routes/paymentSettingsRoute"));
 const cors_1 = __importDefault(require("cors"));
 const body_parser_1 = __importDefault(require("body-parser"));
 // cookie parse
@@ -35,7 +40,7 @@ app.use((0, cors_1.default)({
     origin: ['http://localhost:3000', 'http://10.0.2.2:5000'], // Add your frontend URLs here
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
     credentials: true, // Allow cookies to be sent
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-platform']
 }));
 app.use((0, compression_1.default)());
 app.use(body_parser_1.default.json());
@@ -61,7 +66,7 @@ app.use((err, req, res, next) => {
     next(err);
 });
 // route for static
-app.use('/images', express_1.default.static(path_1.default.join(__dirname, '../uploads')));
+app.use('/images', express_1.default.static(path_1.default.join(__dirname, 'uploads')));
 // Routes
 // for user management
 app.use('/api/', userRoutes_1.default);
@@ -85,6 +90,10 @@ app.use('/api/', smsRoutes_1.default);
 app.use('/api/', packageTypeRoute_1.default);
 // pricing route
 app.use('/api/', pricingRoutes_1.default);
+// courier route
+app.use('/api/', courierRoute_1.default);
+// for payment settings
+app.use('/api/', paymentSettingsRoute_1.default);
 // Socket.IO
 // io.on('connection', (socket) => {
 //   console.log('New client connected');
@@ -96,12 +105,11 @@ app.use('/api/', pricingRoutes_1.default);
 //   });
 // });
 app.get('/', (req, res) => {
-    var _a;
     // get token from cookies
-    const token = req.cookies.log_token || ((_a = req.headers.authorization) === null || _a === void 0 ? void 0 : _a.split(' ')[1]);
-    if (!token) {
-        return res.status(401).json({ message: 'Unauthorized' });
-    }
+    // const token = req.cookies.log_token || req.headers.authorization?.split(' ')[1];
+    // if (!token) {
+    //   return res.status(401).json({ message: 'Unauthorized' });
+    // }
     res.status(200).json({ message: 'Welcome to the Logistics Management API' });
 });
 const PORT = process.env.PORT || 3000;

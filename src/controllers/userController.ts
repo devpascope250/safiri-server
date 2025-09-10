@@ -1,6 +1,6 @@
 import { Response, Request } from 'express';
 import prisma from '../lib/prisma';
-import { Prisma } from '@prisma/client';
+import { Prisma, UserType } from '@prisma/client';
 import { clearAuthCookies, generateAccessToken, generateOtpToken, generateRefreshToken, hashPassword, setAuthCookies, verifyPassword, verifyRefreshToken } from '../utils/auth';
 import { generateEncryptedToken } from '../utils/jwt-jwe';
 import { v4 as uuidv4 } from 'uuid';
@@ -10,8 +10,8 @@ import { sendOtpEmail, sendVerificationEmail } from '../services/auth.service';
 import { deleteImage, imageFileExists } from '../utils/paths';
 export const userLogin = async (req: Request, res: Response,) => {
   const loginSchema = z.object({
-    email: z.string().email({ message: "Invalid email" }),
-    password: z.string()
+    email: z.string({ message: "Invalid username" }),
+    password: z.string({message: 'password id required'})
   });
   try {
     const { email, password } = loginSchema.parse(req.body);
@@ -22,7 +22,7 @@ export const userLogin = async (req: Request, res: Response,) => {
     });
 
     if (!user || !user.password) {
-      return res.status(404).json({ message: "Account Not Found" });
+      return res.status(404).json({ message: "Your Account not exist, try to Register now." });
     }
     const verify = await verifyPassword(password, user.password);
     if (!verify) {
@@ -76,9 +76,13 @@ export const userLogin = async (req: Request, res: Response,) => {
     res.status(200).json({
       id: user.id,
       email: user.email,
-      token: genToken
+      token: genToken,
+      userType: user.userType
     });
   } catch (error) {
+    if(error instanceof z.ZodError){
+      return res.status(400).json({ message: error.errors[0].message });
+    }
     console.log(error);
     res.status(500).json({ message: "Internal server error" });
   }
@@ -87,8 +91,8 @@ export const userLogin = async (req: Request, res: Response,) => {
 // mobile App login
 export const mobileAppLogin = async (req: Request, res: Response,) => {  
   const loginSchema = z.object({
-    email: z.string().email({ message: "Invalid email" }),
-    password: z.string()
+    email: z.string({ message: "Invalid username" }),
+    password: z.string({ message: 'Password is required'})
   });
   try {
     const { email, password } = loginSchema.parse(req.body);
@@ -99,7 +103,7 @@ export const mobileAppLogin = async (req: Request, res: Response,) => {
     });
 
     if (!user || !user.password) {
-      return res.status(404).json({ message: "Account Not Found" });
+      return res.status(404).json({ message: "Your Account not exist, try to Register now." });
     }
     const verify = await verifyPassword(password, user.password);
     if (!verify) {
@@ -151,6 +155,9 @@ export const mobileAppLogin = async (req: Request, res: Response,) => {
       last_name: user.lastName,
     });
   } catch (error) {
+    if(error instanceof z.ZodError){
+      return res.status(400).json({ message: error.errors[0].message });
+    }
     console.log(error);
     res.status(500).json({ message: "Internal server error" });
   }
@@ -227,7 +234,7 @@ const mobileUserRegisterSchema = z.object({
   city: z.string().optional(),
   country: z.string().optional(),
   address: z.string().optional(),
-
+  userType: z.nativeEnum(UserType).optional()
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords do not match",
   path: ["confirmPassword"]
@@ -273,6 +280,7 @@ export const userRegister = async (req: Request, res: Response) => {
               lastName: validatedData.lastName,
               phone: validatedData.phone,
               profilePicture: profilePicPath,
+              isActive: true
             },
           },
         },
@@ -319,7 +327,7 @@ export const mobileUserRegister = async (req: Request, res: Response) => {
       const userCreation = await tx.user.create({
         data: {
               email: usermobilereg.email,
-              userType: ('CLIENT' as any),
+              userType: usermobilereg.userType ?? ('CLIENT' as any),
               password: hashPass as any,
               firstName: usermobilereg.firstName,
               lastName: usermobilereg.lastName,

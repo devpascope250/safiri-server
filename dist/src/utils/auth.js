@@ -7,10 +7,11 @@ exports.clearAuthCookies = exports.refreshTokens = exports.setAuthCookies = expo
 const cookie_1 = require("cookie");
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
-const SECRET_KEY = process.env.JWT_SECRET || 'your-very-secure-secret-key';
-const REFRESH_SECRET_KEY = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key';
+const SECRET_KEY = process.env.JWT_SECRET;
+const REFRESH_SECRET_KEY = process.env.JWT_REFRESH_SECRET;
 const REFRESH_MAX_AGE = 60 * 60 * 24 * 30; // 30 days for refresh token
-const ACCESS_MAX_AGE = 60 * 60; // 1 hour for access token (shorter lifespan)
+// 15 min for access token (shorter lifespan)
+const ACCESS_MAX_AGE = 60 * 15; // 15 minutes for access token
 const hashPassword = async (password) => {
     const salt = await bcryptjs_1.default.genSalt(10);
     return await bcryptjs_1.default.hash(password, salt);
@@ -22,21 +23,29 @@ const verifyPassword = async (password, hash) => {
 exports.verifyPassword = verifyPassword;
 // Updated token generation functions
 const generateAccessToken = (userId) => {
+    if (!SECRET_KEY)
+        throw new Error('No secret key');
     return jsonwebtoken_1.default.sign({ userId }, SECRET_KEY, { expiresIn: ACCESS_MAX_AGE });
 };
 exports.generateAccessToken = generateAccessToken;
 const generateRefreshToken = (userId) => {
+    if (!REFRESH_SECRET_KEY)
+        throw new Error('No refresh secret key');
     return jsonwebtoken_1.default.sign({ userId }, REFRESH_SECRET_KEY, { expiresIn: REFRESH_MAX_AGE });
 };
 exports.generateRefreshToken = generateRefreshToken;
 // generate otp token
 const generateOtpToken = (userId) => {
+    if (!SECRET_KEY)
+        throw new Error('No secret key');
     return jsonwebtoken_1.default.sign({ userId }, SECRET_KEY, { expiresIn: '10m' }); // 10 minutes for OTP token
 };
 exports.generateOtpToken = generateOtpToken;
 // verify otp token
 const verifyOtpToken = (token) => {
     try {
+        if (!SECRET_KEY)
+            throw new Error('No secret key');
         return jsonwebtoken_1.default.verify(token, SECRET_KEY);
     }
     catch (err) {
@@ -47,6 +56,8 @@ exports.verifyOtpToken = verifyOtpToken;
 // verify access token
 const verifyAccessToken = (token) => {
     try {
+        if (!SECRET_KEY)
+            throw new Error('No secret key');
         return jsonwebtoken_1.default.verify(token, SECRET_KEY);
     }
     catch (err) {
@@ -57,6 +68,8 @@ exports.verifyAccessToken = verifyAccessToken;
 // New function to verify refresh tokens
 const verifyRefreshToken = (token) => {
     try {
+        if (!REFRESH_SECRET_KEY)
+            throw new Error('No refresh secret key');
         return jsonwebtoken_1.default.verify(token, REFRESH_SECRET_KEY);
     }
     catch (err) {

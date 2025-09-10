@@ -46,8 +46,23 @@ router.put('/order-item/:id', authMiddleware(['ADMIN', 'PARTNER_ADMIN', 'PARTNER
 router.delete('/orders/:id', authMiddleware(['ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF']), orderController.deleteOrder);
 router.delete('/order-item/:id', authMiddleware(['ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF']), orderController.deleteOrderItem);
 router.post('/delivery/driver/save', authMiddleware(['ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF']), orderController.saveDeliveryDriver);
+// calculate orders
 
-
+router.get('/orders/total/7d', authMiddleware(['ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF']), orderController.totalOrdersWithin7Days);
+// total orders within 7 days by partner admin
+router.get('/orders/total/7d/partner', authMiddleware(['PARTNER_ADMIN']), orderController.totalOrdersWithin7DaysPartnerAdmin);
+// revenue with 7d
+router.get('/orders/revenue/7d', authMiddleware(['ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF']), orderController.totalRevenueWithin7Days);
+// revenue with 7d by partner admin
+router.get('/orders/revenue/7d/partner', authMiddleware(['PARTNER_ADMIN','ADMIN']), orderController.totalRevenueWithin7DaysPartnerAdmin);
+// average delivered with in 7d
+router.get('/orders/average-delivered/7d', authMiddleware(['ADMIN', 'PARTNER_STAFF']), orderController.averageDeliveredWithin7Days);
+// average delivered with in 7d by partner admin
+router.get('/orders/average-delivered/7d/partner', authMiddleware(['PARTNER_ADMIN']), orderController.averageDeliveredWithin7DaysPartnerAdmin);
+// get recent 6 orders
+router.get('/orders/all/recent', authMiddleware(['ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF']), orderController.getRecentOrders);
+// partner admin get all recent orders
+router.get('/orders/all/recent/partner', authMiddleware(['PARTNER_ADMIN']), orderController.getRecentOrdersAdminPartner);
 // partner staff get all orders from and come to warehouse
 router.get('/orders/outgoing/warehouse', authMiddleware(['PARTNER_STAFF']), orderController.getAllOutGoingOrdersWarehouse);
 // partner staff get all orders from and come to warehouse
@@ -62,4 +77,7 @@ router.get("/orders/invoice/:orderId", authMiddleware(['PARTNER_STAFF','PARTNER_
 router.post('/orders/create/mobile', authMiddleware(['CLIENT']), UploadOrderItemImages, orderController.createOrderMobile);
 // get all orders of user
 router.get('/orders/my/mobile', authMiddleware(['CLIENT']), orderController.getAllOrdersByMobileApp);
+
+// customer submit courier
+// router.post('/orders/customer-submit/courier/order', authMiddleware(['CLIENT']), orderController.customerSubmitCourier);
 export default router;

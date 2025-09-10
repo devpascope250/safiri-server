@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getOrderInvoice = exports.paymentOfOrder = exports.getAllIncommingOrdersWarehouse = exports.getAllOutGoingOrdersWarehouse = exports.saveDeliveryDriver = exports.changeOrderStatus = exports.deleteOrderItem = exports.deleteOrder = exports.updateItemOrder = exports.getAllOrderItems = exports.updateOrder = exports.getOrderById = exports.createNewOrderItem = exports.createOrderMobile = exports.createNewOrder = exports.getAllPendingOrders = exports.getAllOrdersByMobileApp = exports.getMyOrders = exports.getAllOrders = void 0;
+exports.averageDeliveredWithin7DaysPartnerAdmin = exports.averageDeliveredWithin7Days = exports.totalRevenueWithin7DaysPartnerAdmin = exports.totalRevenueWithin7Days = exports.totalOrdersWithin7DaysPartnerAdmin = exports.totalOrdersWithin7Days = exports.getOrderInvoice = exports.paymentOfOrder = exports.getAllIncommingOrdersWarehouse = exports.getAllOutGoingOrdersWarehouse = exports.saveDeliveryDriver = exports.changeOrderStatus = exports.deleteOrderItem = exports.deleteOrder = exports.updateItemOrder = exports.getRecentOrdersAdminPartner = exports.getRecentOrders = exports.getAllOrderItems = exports.updateOrder = exports.getOrderById = exports.createNewOrderItem = exports.createOrderMobile = exports.createNewOrder = exports.getAllPendingOrders = exports.getAllOrdersByMobileApp = exports.getMyOrders = exports.getAllOrders = void 0;
 const prisma_1 = __importDefault(require("../lib/prisma"));
 const zod_1 = require("zod");
 const fs_1 = __importDefault(require("fs"));
@@ -12,6 +12,8 @@ const generators_1 = require("../utils/generators");
 const paths_1 = require("../utils/paths");
 const generateOrderCode_1 = require("../utils/generateOrderCode");
 const socketService_1 = require("../sockets/socketService");
+const socketNamespace_1 = require("../utils/socketNamespace");
+const axios_1 = __importDefault(require("axios"));
 const orderSchema = zod_1.z.object({
     deliveryType: zod_1.z.string(),
     clientId: zod_1.z.string().optional(),
@@ -291,15 +293,30 @@ exports.getMyOrders = getMyOrders;
 const getAllOrdersByMobileApp = async (req, res) => {
     var _a;
     const clientId = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.id;
+    if (!clientId) {
+        return res.status(401).json({ message: "Unauthorized" });
+    }
     try {
         const orders = await prisma_1.default.order.findMany({
             where: {
                 clientId: clientId
             },
             orderBy: {
-                createdAt: "asc",
+                createdAt: "desc",
             },
-            include: {
+            take: 15,
+            select: {
+                id: true,
+                orderCode: true,
+                qrCode: true,
+                deliveryType: true,
+                clientId: true,
+                destinationAddress: true,
+                recipientName: true,
+                recipientPhone: true,
+                status: true,
+                createdAt: true,
+                totalAmount: true,
                 destinationWarehouse: {
                     select: {
                         id: true,
@@ -338,7 +355,7 @@ const getAllOrdersByMobileApp = async (req, res) => {
                         notes: true
                     }
                 }
-            }
+            },
         });
         res.status(200).json(orders);
     }
@@ -451,16 +468,16 @@ const createNewOrder = async (req, res) => {
                 },
             });
             // create an invoice
-            // const invoice = await prisma.invoice.create({
-            //     data: {
-            //         orderId: order.id,
-            //         partnerId: partnerId,
-            //         dueDate: new Date(),
-            //         amount: 0, // 
-            //     }
-            // })
+            const invoice = await tx.invoice.create({
+                data: {
+                    orderId: order.id,
+                    partnerId: partnerId,
+                    dueDate: new Date(),
+                    amount: 0, //
+                }
+            });
+            res.status(201).json({ id: order.id });
         });
-        res.status(201).json({ message: "Order created successfully" });
     }
     catch (error) {
         console.log(error);
@@ -542,10 +559,9 @@ const createOrderMobile = async (req, res) => {
         }
         let orderId = '';
         let orderCodes = '';
-        let orderPartnerId = '';
-        let orderWarehouseId = '';
+        let staff_user_id = '';
         await prisma_1.default.$transaction(async (tx) => {
-            var _a, _b, _c;
+            var _a, _b, _c, _d;
             const orderCode = await (0, generateOrderCode_1.generateOrderCode)(tx);
             const order = await tx.order.create({
                 data: {
@@ -584,16 +600,24 @@ const createOrderMobile = async (req, res) => {
             });
             orderId = order.id;
             orderCodes = order.orderCode;
-            orderPartnerId = order.partnerId;
-            orderWarehouseId = order.originWarehouseId;
+            const get_staff = await tx.user.findFirst({
+                where: {
+                    warehouseId: order.originWarehouseId
+                },
+                select: {
+                    id: true
+                }
+            });
+            staff_user_id = (_d = get_staff === null || get_staff === void 0 ? void 0 : get_staff.id) !== null && _d !== void 0 ? _d : '';
         });
-        // get warehouse
-        (0, socketService_1.getIO)().of('/staff')
-            .to(`partner_${orderPartnerId}`)
-            .to(`warehouse_${orderWarehouseId}`)
-            .emit('order:refresh_order', { refresh_order: true });
-        return;
-        // res.status(200).json({ message: 'Order created successfully', orderId: orderId, orderCode: orderCodes, totalAmount: totalAmount });
+        const emitedwell = (0, socketService_1.getIO)().of('/web').to(`user_${staff_user_id.toString()}`).emit(socketNamespace_1.socketNamespace.UPDATE_STAFF_OUTGOING_ORDER, { refresh_order: true });
+        if (emitedwell) {
+            console.log('Order created successfully', orderId, orderCodes, totalAmount);
+        }
+        else {
+            console.log('Order not emitted successfull');
+        }
+        res.status(200).json({ message: 'Order created successfully', orderId: orderId, orderCode: orderCodes, totalAmount: totalAmount });
     }
     catch (error) {
         (0, paths_1.cleanupUploadedFiles)(files);
@@ -678,7 +702,7 @@ const createNewOrderItem = async (req, res) => {
         await prisma_1.default.$transaction(async (tx) => {
             // Create the new order item
             await tx.orderItem.create({
-                data: validatedData
+                data: Object.assign(Object.assign({}, validatedData), { orderId: req.params.orderId })
             });
             // Calculate new order total
             const items = await tx.orderItem.findMany({
@@ -832,6 +856,228 @@ const getAllOrderItems = async (req, res) => {
     }
 };
 exports.getAllOrderItems = getAllOrderItems;
+const getRecentOrders = async (req, res) => {
+    var _a, _b, _c;
+    try {
+        const orders = await prisma_1.default.order.findMany({
+            where: {
+                partnerId: (_b = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.partner) === null || _b === void 0 ? void 0 : _b.id,
+                originWarehouseId: (_c = req === null || req === void 0 ? void 0 : req.user) === null || _c === void 0 ? void 0 : _c.warehouseId
+            },
+            orderBy: {
+                createdAt: 'desc'
+            },
+            take: 6,
+            include: {
+                partner: {
+                    select: {
+                        id: true,
+                        contactEmail: true,
+                        name: true
+                    }
+                },
+                items: {
+                    select: {
+                        id: true,
+                        totalAmount: true,
+                        orderId: true,
+                        packageName: true,
+                        pricingMethod: true,
+                        packagePicture: true,
+                        weight: true,
+                        width: true,
+                        quantity: true,
+                        length: true,
+                        volume: true,
+                        notes: true,
+                        priceRule: {
+                            select: {
+                                id: true,
+                                basePrice: true,
+                                minPrice: true,
+                                pricePerItem: true,
+                                pricePerKg: true,
+                                pricePerVolume: true,
+                                pricingMethod: true,
+                            }
+                        }
+                    }
+                },
+                originWarehouse: {
+                    select: {
+                        id: true,
+                        name: true
+                    }
+                },
+                destinationWarehouse: {
+                    select: {
+                        id: true,
+                        name: true
+                    }
+                }
+            },
+        });
+        const newOrder = orders.map((order) => {
+            var _a, _b, _c, _d, _e;
+            return {
+                id: order.id,
+                qrCode: order.qrCode,
+                orderCode: order.orderCode,
+                customerName: order.customerName,
+                customerPhone: order.customerPhone,
+                recipientName: order.recipientName,
+                deliveryType: order.deliveryType,
+                totalAmount: order.totalAmount,
+                originWarehouseId: order.originWarehouseId,
+                destinationWarehouseId: order.destinationWarehouseId,
+                destinationAddress: order.destinationAddress,
+                originWarehouseName: ((_a = order.originWarehouse) === null || _a === void 0 ? void 0 : _a.name) || "N/A",
+                destinationWarehouseName: ((_b = order.destinationWarehouse) === null || _b === void 0 ? void 0 : _b.name) || "N/A",
+                status: order.status,
+                paymentStatus: order.paymentStatus,
+                scheduledTime: order.scheduledTime,
+                createdAt: order.createdAt,
+                partner: {
+                    id: ((_c = order.partner) === null || _c === void 0 ? void 0 : _c.id) || "N/A",
+                    contactEmail: ((_d = order.partner) === null || _d === void 0 ? void 0 : _d.contactEmail) || "N/A",
+                    name: ((_e = order.partner) === null || _e === void 0 ? void 0 : _e.name) || "N/A",
+                },
+                orderItems: order.items.map(item => ({
+                    id: item.id,
+                    orderId: item.orderId,
+                    packageName: item.packageName,
+                    packagePicture: item.packagePicture ? `${process.env.BACKEND_URL}/images/${item.packagePicture}` : null,
+                    quantity: item.quantity,
+                    length: item.length,
+                    volume: item.volume,
+                    notes: item.notes,
+                    priceRule: item.priceRule,
+                    pricingMethod: item.pricingMethod,
+                    totalAmount: item.totalAmount,
+                    weight: item.weight,
+                    width: item.width,
+                })),
+            };
+        });
+        res.status(200).json(newOrder);
+    }
+    catch (error) {
+        console.log(error);
+        res.status(500).json({ message: "Error getting orders" });
+    }
+};
+exports.getRecentOrders = getRecentOrders;
+// recent order by admin partner
+const getRecentOrdersAdminPartner = async (req, res) => {
+    var _a, _b;
+    try {
+        const orders = await prisma_1.default.order.findMany({
+            where: {
+                partnerId: (_b = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.partner) === null || _b === void 0 ? void 0 : _b.id,
+            },
+            orderBy: {
+                createdAt: 'desc'
+            },
+            take: 6,
+            include: {
+                partner: {
+                    select: {
+                        id: true,
+                        contactEmail: true,
+                        name: true
+                    }
+                },
+                items: {
+                    select: {
+                        id: true,
+                        totalAmount: true,
+                        orderId: true,
+                        packageName: true,
+                        pricingMethod: true,
+                        packagePicture: true,
+                        weight: true,
+                        width: true,
+                        quantity: true,
+                        length: true,
+                        volume: true,
+                        notes: true,
+                        priceRule: {
+                            select: {
+                                id: true,
+                                basePrice: true,
+                                minPrice: true,
+                                pricePerItem: true,
+                                pricePerKg: true,
+                                pricePerVolume: true,
+                                pricingMethod: true,
+                            }
+                        }
+                    }
+                },
+                originWarehouse: {
+                    select: {
+                        id: true,
+                        name: true
+                    }
+                },
+                destinationWarehouse: {
+                    select: {
+                        id: true,
+                        name: true
+                    }
+                }
+            },
+        });
+        const newOrder = orders.map((order) => {
+            var _a, _b, _c, _d, _e;
+            return {
+                id: order.id,
+                qrCode: order.qrCode,
+                orderCode: order.orderCode,
+                customerName: order.customerName,
+                customerPhone: order.customerPhone,
+                recipientName: order.recipientName,
+                deliveryType: order.deliveryType,
+                totalAmount: order.totalAmount,
+                originWarehouseId: order.originWarehouseId,
+                destinationWarehouseId: order.destinationWarehouseId,
+                destinationAddress: order.destinationAddress,
+                originWarehouseName: ((_a = order.originWarehouse) === null || _a === void 0 ? void 0 : _a.name) || "N/A",
+                destinationWarehouseName: ((_b = order.destinationWarehouse) === null || _b === void 0 ? void 0 : _b.name) || "N/A",
+                status: order.status,
+                paymentStatus: order.paymentStatus,
+                scheduledTime: order.scheduledTime,
+                createdAt: order.createdAt,
+                partner: {
+                    id: ((_c = order.partner) === null || _c === void 0 ? void 0 : _c.id) || "N/A",
+                    contactEmail: ((_d = order.partner) === null || _d === void 0 ? void 0 : _d.contactEmail) || "N/A",
+                    name: ((_e = order.partner) === null || _e === void 0 ? void 0 : _e.name) || "N/A",
+                },
+                orderItems: order.items.map(item => ({
+                    id: item.id,
+                    orderId: item.orderId,
+                    packageName: item.packageName,
+                    packagePicture: item.packagePicture ? `${process.env.BACKEND_URL}/images/${item.packagePicture}` : null,
+                    quantity: item.quantity,
+                    length: item.length,
+                    volume: item.volume,
+                    notes: item.notes,
+                    priceRule: item.priceRule,
+                    pricingMethod: item.pricingMethod,
+                    totalAmount: item.totalAmount,
+                    weight: item.weight,
+                    width: item.width,
+                })),
+            };
+        });
+        res.status(200).json(newOrder);
+    }
+    catch (error) {
+        console.log(error);
+        res.status(500).json({ message: "Error getting orders" });
+    }
+};
+exports.getRecentOrdersAdminPartner = getRecentOrdersAdminPartner;
 const updateItemOrder = async (req, res) => {
     try {
         const { id } = req.params;
@@ -968,6 +1214,12 @@ const changeOrderStatus = async (req, res) => {
                 status,
             }
         });
+        (0, socketService_1.getIO)().of('/mobile')
+            .to(`user_${order.clientId}`) // Only this user's room
+            .emit(socketNamespace_1.socketNamespace.UPDATED_CLIENT_ORDER, {
+            orderId: order.id,
+            status: order.status
+        });
         res.status(200).json(order);
     }
     catch (error) {
@@ -997,16 +1249,16 @@ const saveDeliveryDriver = async (req, res) => {
         if (!deliveryIds) {
             return res.status(500).json({ message: 'Please select delivery' });
         }
-        // check if deliveryIds is array
+        // check if orders is array
         if (Array.isArray(deliveryIds)) {
             // insert many orders to delivery
             await prisma_1.default.$transaction(async (tx) => {
                 for (const deliveryId of deliveryIds) {
-                    const warehouse = await tx.order.findUnique({
+                    const order = await tx.order.findUnique({
                         where: { id: deliveryId },
                         select: { destinationWarehouseId: true, originWarehouseId: true }
                     });
-                    if (warehouse) {
+                    if (order) {
                         const { deliveryQrCode } = (0, generators_1.generateOrderIdentifiers)();
                         // Generate unique delivery number for each delivery
                         const deliveryNumber = `DLV-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -1016,8 +1268,8 @@ const saveDeliveryDriver = async (req, res) => {
                                 vehicleDriverId: getVehicleDriveId.id,
                                 status: 'PICKED_UP',
                                 deliveryNumber: deliveryNumber,
-                                originWarehouseId: warehouse.originWarehouseId,
-                                destinationWarehouseId: warehouse.destinationWarehouseId,
+                                originWarehouseId: order.originWarehouseId,
+                                destinationWarehouseId: order.destinationWarehouseId,
                                 qrCode: deliveryQrCode,
                             }
                         });
@@ -1046,6 +1298,9 @@ const getAllOutGoingOrdersWarehouse = async (req, res) => {
             where: {
                 partnerId: (_b = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.partner) === null || _b === void 0 ? void 0 : _b.id,
                 originWarehouseId: (_c = req === null || req === void 0 ? void 0 : req.user) === null || _c === void 0 ? void 0 : _c.warehouseId
+            },
+            orderBy: {
+                createdAt: 'desc'
             },
             include: {
                 partner: {
@@ -1101,6 +1356,7 @@ const getAllOutGoingOrdersWarehouse = async (req, res) => {
             return {
                 id: order.id,
                 qrCode: order.qrCode,
+                orderCode: order.orderCode,
                 customerName: order.customerName,
                 customerPhone: order.customerPhone,
                 recipientName: order.recipientName,
@@ -1249,18 +1505,35 @@ const getAllIncommingOrdersWarehouse = async (req, res) => {
 exports.getAllIncommingOrdersWarehouse = getAllIncommingOrdersWarehouse;
 // payment of order
 const paymentOfOrder = async (req, res) => {
-    var _a;
-    const { paymentMethod, phoneNumber, bankAccount, cardNumber, cardExpiry, cardCVC } = req.body;
+    var _a, _b, _c;
+    const externalId = Math.floor(Math.random() * 1000000000).toString();
+    // const validationSchema = z.object({
+    //     paymentMethod: z.string().optional(),
+    //     phoneNumber: z.string().regex(/^[0-9]{10}$/).optional(),
+    // });
+    const token = (_a = req.user) === null || _a === void 0 ? void 0 : _a.authToken;
+    const platform = (_b = req.user) === null || _b === void 0 ? void 0 : _b.platform;
+    const { paymentMethod, phoneNumber } = req.body;
     try {
-        const orderId = (_a = req === null || req === void 0 ? void 0 : req.params) === null || _a === void 0 ? void 0 : _a.orderId;
+        const orderId = (_c = req === null || req === void 0 ? void 0 : req.params) === null || _c === void 0 ? void 0 : _c.orderId;
+        // if order does not exist
+        const orderExist = await prisma_1.default.order.findUnique({
+            where: {
+                id: orderId,
+                paymentStatus: 'PAID'
+            }
+        });
+        if (orderExist) {
+            return res.status(400).json({ message: "Order already paid" });
+        }
         await prisma_1.default.$transaction(async (tx) => {
-            var _a, _b, _c;
+            var _a, _b, _c, _d, _e, _f, _g, _h;
             const order = await tx.order.update({
                 where: {
                     id: orderId
                 },
                 data: {
-                    paymentStatus: "PAID"
+                    paymentStatus: paymentMethod === "CASH" ? "PAID" : "PENDING"
                 }
             });
             // update invoice
@@ -1271,21 +1544,83 @@ const paymentOfOrder = async (req, res) => {
                 data: {
                     amount: (_a = order.totalAmount) !== null && _a !== void 0 ? _a : 0,
                     paidAmount: (_b = order.totalAmount) !== null && _b !== void 0 ? _b : 0,
-                    status: "PAID"
+                    status: paymentMethod === "CASH" ? "PAID" : "PENDING"
                 },
             });
             // payment
-            await tx.payment.create({
-                data: {
-                    orderId: orderId,
-                    amount: (_c = order.totalAmount) !== null && _c !== void 0 ? _c : 0,
-                    method: paymentMethod,
-                    invoiceId: invoice.id,
-                    status: "PAID",
+            if (paymentMethod === "MOBILE_MONEY") {
+                try {
+                    const response = await axios_1.default.post(`${process.env.PAYMENT_BACKEND_URL}/api/v1/momo/request-to-pay`, {
+                        externalId,
+                        amount: order.totalAmount,
+                        telephone: phoneNumber
+                    }, {
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${token}`,
+                            'x-platform': platform
+                        }
+                    });
+                    if (!((_c = req === null || req === void 0 ? void 0 : req.user) === null || _c === void 0 ? void 0 : _c.id)) {
+                        return res.status(400).json({ message: "User not found" });
+                    }
+                    if (response.status === 202) {
+                        await tx.payment.create({
+                            data: {
+                                orderId: orderId,
+                                payerId: (_d = req === null || req === void 0 ? void 0 : req.user) === null || _d === void 0 ? void 0 : _d.id,
+                                transactionId: response.externalId,
+                                amount: (_e = order.totalAmount) !== null && _e !== void 0 ? _e : 0,
+                                method: paymentMethod,
+                                invoiceId: invoice.id,
+                                status: "PENDING",
+                            }
+                        });
+                        return res.status(200).json({ message: "payment Successful done!", referenceId: response.referenceId, externalId: response.externalId });
+                    }
+                    else {
+                        return res.status(400).json({ message: "payment Failed" });
+                    }
                 }
-            });
+                catch (error) {
+                    console.log(error);
+                    return res.status(500).json({ message: "Error getting orders" });
+                }
+            }
+            else {
+                await tx.payment.create({
+                    data: {
+                        orderId: orderId,
+                        payerId: (_f = req === null || req === void 0 ? void 0 : req.user) === null || _f === void 0 ? void 0 : _f.id,
+                        amount: (_g = order.totalAmount) !== null && _g !== void 0 ? _g : 0,
+                        method: paymentMethod,
+                        invoiceId: invoice.id,
+                        status: paymentMethod === "CASH" ? "PAID" : "PENDING",
+                    }
+                });
+            }
+            if (paymentMethod === "CASH") {
+                await axios_1.default.post(`${process.env.PAYMENT_BACKEND_URL}/add/cash/payment`, {
+                    externalId,
+                    amount: order.totalAmount,
+                    telephone: phoneNumber
+                }, {
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`,
+                        'x-platform': platform
+                    }
+                });
+                if (!((_h = req === null || req === void 0 ? void 0 : req.user) === null || _h === void 0 ? void 0 : _h.id)) {
+                    return res.status(400).json({ message: "User not found" });
+                }
+                res.status(200).json({ message: "payment Successful done!" });
+            }
+            else {
+                res.status(200).json({ message: "payment is Pending we Are waiting for your confirmation" });
+            }
         });
-        res.status(200).json({ message: "Payment of order success" });
+        res.status(200).json({ message: "payment is Pending we Are waiting for your confirmation" });
     }
     catch (error) {
         res.status(500).json({ message: "Error getting orders" });
@@ -1344,3 +1679,227 @@ const getOrderInvoice = async (req, res) => {
     }
 };
 exports.getOrderInvoice = getOrderInvoice;
+// creating report show all total orders withing 7 days
+const totalOrdersWithin7Days = async (req, res) => {
+    var _a;
+    try {
+        const orders = await prisma_1.default.order.count({
+            where: {
+                originWarehouseId: (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.warehouseId,
+                createdAt: {
+                    gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // 7 days ago
+                }
+            }
+        });
+        res.status(200).json(orders);
+    }
+    catch (error) {
+        res.status(500).json({ message: "Error getting orders" });
+    }
+};
+exports.totalOrdersWithin7Days = totalOrdersWithin7Days;
+// total orders within 7 days by partner admin
+const totalOrdersWithin7DaysPartnerAdmin = async (req, res) => {
+    var _a, _b;
+    try {
+        const orders = await prisma_1.default.order.count({
+            where: {
+                partnerId: (_b = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.partner) === null || _b === void 0 ? void 0 : _b.id,
+                createdAt: {
+                    gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // 7 days ago
+                }
+            }
+        });
+        res.status(200).json(orders);
+    }
+    catch (error) {
+        res.status(500).json({ message: "Error getting orders" });
+    }
+};
+exports.totalOrdersWithin7DaysPartnerAdmin = totalOrdersWithin7DaysPartnerAdmin;
+// total revenue within 7 days from payment
+const totalRevenueWithin7Days = async (req, res) => {
+    var _a;
+    try {
+        const revenue = await prisma_1.default.order.aggregate({
+            where: {
+                originWarehouseId: (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.warehouseId,
+                createdAt: {
+                    gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // 7 days ago
+                },
+                payments: {
+                    some: {
+                        status: 'PAID'
+                    }
+                }
+            },
+            _sum: {
+                totalAmount: true
+            }
+        });
+        res.status(200).json(revenue);
+    }
+    catch (error) {
+        res.status(500).json({ message: "Error getting revenue" });
+    }
+};
+exports.totalRevenueWithin7Days = totalRevenueWithin7Days;
+// get revenues with 7days partner admin 
+const totalRevenueWithin7DaysPartnerAdmin = async (req, res) => {
+    var _a, _b;
+    try {
+        const revenue = await prisma_1.default.order.aggregate({
+            where: {
+                partnerId: (_b = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.partner) === null || _b === void 0 ? void 0 : _b.id,
+                createdAt: {
+                    gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // 7 days ago
+                },
+                payments: {
+                    some: {
+                        status: 'PAID'
+                    }
+                }
+            },
+            _sum: {
+                totalAmount: true
+            }
+        });
+        res.status(200).json(revenue);
+    }
+    catch (error) {
+        res.status(500).json({ message: "Error getting revenue" });
+    }
+};
+exports.totalRevenueWithin7DaysPartnerAdmin = totalRevenueWithin7DaysPartnerAdmin;
+// generate average delivered within 7 days
+const averageDeliveredWithin7Days = async (req, res) => {
+    var _a;
+    try {
+        const deliveredOrders = await prisma_1.default.order.findMany({
+            where: {
+                originWarehouseId: (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.warehouseId,
+                status: 'DELIVERED',
+                createdAt: {
+                    gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // 7 days ago
+                }
+            }
+        });
+        const average = deliveredOrders.reduce((acc, order) => acc + Number(order.totalAmount), 0) / (deliveredOrders.length || 1);
+        res.status(200).json({ averageDelivered: average });
+    }
+    catch (error) {
+        res.status(500).json({ message: "Error getting average delivered" });
+    }
+};
+exports.averageDeliveredWithin7Days = averageDeliveredWithin7Days;
+// get all delivered by partner admin
+const averageDeliveredWithin7DaysPartnerAdmin = async (req, res) => {
+    var _a, _b;
+    try {
+        const deliveredOrders = await prisma_1.default.order.findMany({
+            where: {
+                partnerId: (_b = (_a = req === null || req === void 0 ? void 0 : req.user) === null || _a === void 0 ? void 0 : _a.partner) === null || _b === void 0 ? void 0 : _b.id,
+                status: 'DELIVERED',
+                createdAt: {
+                    gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // 7 days ago
+                }
+            }
+        });
+        const average = deliveredOrders.reduce((acc, order) => acc + Number(order.totalAmount), 0) / (deliveredOrders.length || 1);
+        res.status(200).json({ averageDelivered: average });
+    }
+    catch (error) {
+        res.status(500).json({ message: "Error getting average delivered" });
+    }
+};
+exports.averageDeliveredWithin7DaysPartnerAdmin = averageDeliveredWithin7DaysPartnerAdmin;
+// customer submit currier orders
+// export const customerSubmitCourier = async (req: Request, res: Response) => {
+//     const riderId = req.params;
+//     const serviceType = req?.params;
+//     if (riderId) {
+//         return res.status(404).json({ message: "Rider not found" });
+//     }
+//     const origin_coords = {
+//         lat: req.body.origin.originLat,
+//         lng: req.body.origin.originLng
+//     };
+//     const destination_cooards = {
+//         lat: req.body.destination.destinationLat,
+//         lng: req.body.destination.destinationLng
+//     }
+//     try {
+//         // exist rider location
+//         const existRider = await redis.existRiderLocation(riderId);
+//         if (!existRider) {
+//             return res.status(404).json({ message: "Rider not found" });
+//         }
+//         const { distance, eta } = await redis.calculateExactDistance(origin_coords, destination_cooards);
+//         if (!distance || !eta) {
+//             return res.status(404).json({ message: "Distance or eta not found" });
+//         }
+//         // get courier pricing
+//         const courierPricing = await prisma.courierPricingTable.findFirst({
+//             where: {
+//                 courierId: riderId,
+//             }
+//         });
+//         if (!courierPricing) {
+//             return res.status(404).json({ message: "Courier pricing not found" });
+//         }
+//         // get courier order address
+//         const totalAmount = Number(courierPricing.baseFare) + Number(courierPricing.perKmRate ? Number(courierPricing.perKmRate) * distance : 0) + Number(courierPricing.perMinuteRate ? Number(courierPricing.perMinuteRate) * (eta?.driving ?? 0) : 0);
+//         const {
+//             orderCode,
+//             courierOrderAddressId,
+//             orderType,
+//             packageWeight,
+//             passengerCount,
+//             receiverName,
+//             receiverPhone,
+//             receiverNote,
+//             originName,
+//             destinationName,
+//             destinationLat,
+//             destinationLng,
+//             originNote,
+//             destinationNote,
+//         } = req.body;
+//         if (!req.user?.id) {
+//             return res.status(400).json({
+//                 message: 'User not authenticated'
+//             });
+//         }
+//         await prisma.$transaction(async (tx) => {
+//             const createOrders = await tx.courierOrders.create({
+//                 data: {
+//                     customerId: req.user?.id.toString(),
+//                     courierOrderAddressId: courierOrderAddressId,
+//                     orderCode,
+//                     courierPricingId: courierPricing.id,
+//                     orderType,
+//                     packageWeight,
+//                     passengerCount,
+//                     totalAmount,
+//                     totalKm: distance,
+//                     totalMinutes: eta?.driving ?? 0,
+//                     paymentStatus: 'PENDING',
+//                     status: 'PENDING',
+//                 }
+//             });
+//             await tx.courierOrderAddress.create({
+//                 data:{
+//                     courierOrderId: createOrders.id,
+//                     originLat: origin_coords.lat,
+//                     originLng: origin_coords.lng,
+//                     destinationLat: destination_cooards.lat,
+//                     destinationLng: destination_cooards.lng,
+//                     originName,
+//                     destinationName,
+//                     receiverName,
+//                     receiverPhone,
+//                 }
+//             })
+//         })
+//     }
+// }

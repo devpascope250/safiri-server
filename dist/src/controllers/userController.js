@@ -7,14 +7,15 @@ exports.userLogout = exports.isAuthenticated = exports.getProfile = exports.chan
 const prisma_1 = __importDefault(require("../lib/prisma"));
 const client_1 = require("@prisma/client");
 const auth_1 = require("../utils/auth");
+const jwt_jwe_1 = require("../utils/jwt-jwe");
 const zod_1 = require("zod");
 const crypto_1 = __importDefault(require("crypto"));
 const auth_service_1 = require("../services/auth.service");
 const paths_1 = require("../utils/paths");
 const userLogin = async (req, res) => {
     const loginSchema = zod_1.z.object({
-        email: zod_1.z.string().email({ message: "Invalid email" }),
-        password: zod_1.z.string()
+        email: zod_1.z.string({ message: "Invalid username" }),
+        password: zod_1.z.string({ message: 'password id required' })
     });
     try {
         const { email, password } = loginSchema.parse(req.body);
@@ -24,7 +25,7 @@ const userLogin = async (req, res) => {
             }
         });
         if (!user || !user.password) {
-            return res.status(404).json({ message: "Account Not Found" });
+            return res.status(404).json({ message: "Your Account not exist, try to Register now." });
         }
         const verify = await (0, auth_1.verifyPassword)(password, user.password);
         if (!verify) {
@@ -43,7 +44,7 @@ const userLogin = async (req, res) => {
         // const deviceId = uuidv4();
         // setCertainCookie(res, 'deviceId', deviceId);
         // Generate and set token immediately
-        const genToken = (0, auth_1.generateAccessToken)(user.id);
+        const genToken = await (0, jwt_jwe_1.generateEncryptedToken)(user.id);
         // const genRefreshToken: string  = generateRefreshToken(user.id);
         // setAuthCookies(res, genToken, genRefreshToken);
         // Then do the transaction
@@ -73,10 +74,14 @@ const userLogin = async (req, res) => {
         res.status(200).json({
             id: user.id,
             email: user.email,
-            token: genToken
+            token: genToken,
+            userType: user.userType
         });
     }
     catch (error) {
+        if (error instanceof zod_1.z.ZodError) {
+            return res.status(400).json({ message: error.errors[0].message });
+        }
         console.log(error);
         res.status(500).json({ message: "Internal server error" });
     }
@@ -85,8 +90,8 @@ exports.userLogin = userLogin;
 // mobile App login
 const mobileAppLogin = async (req, res) => {
     const loginSchema = zod_1.z.object({
-        email: zod_1.z.string().email({ message: "Invalid email" }),
-        password: zod_1.z.string()
+        email: zod_1.z.string({ message: "Invalid username" }),
+        password: zod_1.z.string({ message: 'Password is required' })
     });
     try {
         const { email, password } = loginSchema.parse(req.body);
@@ -96,7 +101,7 @@ const mobileAppLogin = async (req, res) => {
             }
         });
         if (!user || !user.password) {
-            return res.status(404).json({ message: "Account Not Found" });
+            return res.status(404).json({ message: "Your Account not exist, try to Register now." });
         }
         const verify = await (0, auth_1.verifyPassword)(password, user.password);
         if (!verify) {
@@ -145,6 +150,9 @@ const mobileAppLogin = async (req, res) => {
         });
     }
     catch (error) {
+        if (error instanceof zod_1.z.ZodError) {
+            return res.status(400).json({ message: error.errors[0].message });
+        }
         console.log(error);
         res.status(500).json({ message: "Internal server error" });
     }
@@ -217,6 +225,7 @@ const mobileUserRegisterSchema = zod_1.z.object({
     city: zod_1.z.string().optional(),
     country: zod_1.z.string().optional(),
     address: zod_1.z.string().optional(),
+    userType: zod_1.z.nativeEnum(client_1.UserType).optional()
 }).refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
     path: ["confirmPassword"]
@@ -258,6 +267,7 @@ const userRegister = async (req, res) => {
                             lastName: validatedData.lastName,
                             phone: validatedData.phone,
                             profilePicture: profilePicPath,
+                            isActive: true
                         },
                     },
                 },
@@ -298,11 +308,12 @@ const mobileUserRegister = async (req, res) => {
         }
         var verfyToken = '';
         await prisma_1.default.$transaction(async (tx) => {
+            var _a;
             const hashPass = await (0, auth_1.hashPassword)(usermobilereg.password);
             const userCreation = await tx.user.create({
                 data: {
                     email: usermobilereg.email,
-                    userType: 'CLIENT',
+                    userType: (_a = usermobilereg.userType) !== null && _a !== void 0 ? _a : 'CLIENT',
                     password: hashPass,
                     firstName: usermobilereg.firstName,
                     lastName: usermobilereg.lastName,

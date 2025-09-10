@@ -10,10 +10,10 @@ exports.scanQrCodeDirect = scanQrCodeDirect;
 exports.getQrScans = getQrScans;
 const prisma_1 = __importDefault(require("../lib/prisma"));
 const crypto_1 = __importDefault(require("crypto"));
-const zod_1 = require("zod");
-const qrCodeSchema = zod_1.z.object({
-    entityType: zod_1.z.enum(['ORDER', 'DELIVERY', 'INVOICE']),
-    entityId: zod_1.z.string(),
+const zod_1 = __importDefault(require("zod"));
+const qrCodeSchema = zod_1.default.object({
+    entityType: zod_1.default.enum(['ORDER', 'DELIVERY', 'INVOICE']),
+    entityId: zod_1.default.string(),
 });
 async function generateQrCode(req, res) {
     try {
@@ -57,13 +57,13 @@ async function getQrCode(req, res) {
         res.status(500).json({ message: 'Error retrieving QR Code' });
     }
 }
-const scanSchema = zod_1.z.object({
-    qrCodeId: zod_1.z.string(),
-    userId: zod_1.z.string(),
-    locationLat: zod_1.z.number().optional(),
-    locationLng: zod_1.z.number().optional(),
-    deviceInfo: zod_1.z.string().optional(),
-    code: zod_1.z.string().optional(),
+const scanSchema = zod_1.default.object({
+    qrCodeId: zod_1.default.string(),
+    userId: zod_1.default.string(),
+    locationLat: zod_1.default.number().optional(),
+    locationLng: zod_1.default.number().optional(),
+    deviceInfo: zod_1.default.string().optional(),
+    code: zod_1.default.string().optional(),
 });
 async function scanQrCodeViaLink(req, res) {
     try {

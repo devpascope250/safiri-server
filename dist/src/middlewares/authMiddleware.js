@@ -7,8 +7,9 @@ exports.authMiddleware = authMiddleware;
 exports.verifyIoUserToken = verifyIoUserToken;
 const prisma_1 = __importDefault(require("../lib/prisma"));
 const auth_1 = require("../utils/auth");
+const jwt_jwe_1 = require("../utils/jwt-jwe");
 // Define the possible user types
-const authType = ['CLIENT', 'ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF', 'CARRIER'];
+const authType = ['CLIENT', 'ADMIN', 'PARTNER_ADMIN', 'PARTNER_STAFF', 'CARRIER', 'DRIVER'];
 function authMiddleware(allowedRoles) {
     return async (req, res, next) => {
         var _a;
@@ -18,7 +19,11 @@ function authMiddleware(allowedRoles) {
         if (!token) {
             return res.status(401).json({ message: 'Unauthorized' });
         }
-        const decode = (0, auth_1.verifyAccessToken)(token);
+        // check X-Platform from header
+        if (!req.headers['x-platform']) {
+            return res.status(401).json({ message: 'Unauthorized' });
+        }
+        const decode = req.headers['x-platform'] === "WEB" ? await (0, jwt_jwe_1.verifyEncryptedToken)(token) : req.headers['x-platform'] === "MOBILE-APP" ? (0, auth_1.verifyAccessToken)(token) : (0, auth_1.verifyAccessToken)(token);
         if (!decode) {
             return res.status(401).json({ message: 'Unauthorized' });
         }
@@ -62,7 +67,7 @@ function authMiddleware(allowedRoles) {
                 return res.status(403).json({ message: 'Forbidden' });
             }
             // Attach user to request for use in subsequent middleware/route handlers
-            req.user = Object.assign(Object.assign({ id: user.id, firstName: user.firstName, lastName: user.lastName, profilePicture: user.profilePicture ? `${process.env.BACKEND_URL}/images/${user.profilePicture}` : '', email: user.email, userType: user.userType }, (user.warehouseId ? { warehouseId: user.warehouseId } : {})), (user.partner ? { partner: user.partner } : {}));
+            req.user = Object.assign(Object.assign(Object.assign({ id: user.id, firstName: user.firstName, lastName: user.lastName, profilePicture: user.profilePicture ? `${process.env.BACKEND_URL}/images/${user.profilePicture}` : '', email: user.email, userType: user.userType }, (user.warehouseId ? { warehouseId: user.warehouseId } : {})), (user.partner ? { partner: user.partner } : {})), { platform: req.headers['x-platform'], authToken: token });
             next();
         }
         catch (error) {
@@ -72,8 +77,8 @@ function authMiddleware(allowedRoles) {
     };
 }
 // authUtils.ts
-async function verifyIoUserToken(token) {
-    const decode = (0, auth_1.verifyAccessToken)(token);
+async function verifyIoUserToken(token, platform) {
+    const decode = platform === 'WEB' ? await (0, jwt_jwe_1.verifyEncryptedToken)(token) : platform === "MOBILE-APP" ? (0, auth_1.verifyAccessToken)(token) : null; // No await here if it's not async
     if (!decode)
         return null;
     return await prisma_1.default.user.findUnique({
@@ -83,7 +88,6 @@ async function verifyIoUserToken(token) {
             warehouseId: true,
             userType: true,
             partnerId: true
-            // ... other fields
         }
     });
 }
